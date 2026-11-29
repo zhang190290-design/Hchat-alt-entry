@@ -3134,7 +3134,9 @@ internal fun practicalFeatureGroups(
                 EmojiSaveFeature.ID,
                 EmojiCollectionLimitFeature.ID,
                 CallMediaLimitFeature.ID,
-                CallRingtoneBlockFeature.ID
+                CallRingtoneBlockFeature.ID,
+                SpecialMessageFeature.ID,
+                AntiSecureMessageFeature.ID
             )
         ),
         FeatureGroupEntry(
