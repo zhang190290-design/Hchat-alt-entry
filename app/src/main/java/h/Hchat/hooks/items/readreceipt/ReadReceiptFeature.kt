@@ -199,10 +199,14 @@ class ReadReceiptFeature : BaseFeature() {
                     val json = org.json.JSONObject(raw)
                     json.keys().forEach { key -> put(key, json.optString(key)) }
                 }
-            map[id] = endpoint
-            val trimmed = if (map.size <= 300) map else map.entries.takeLast(300).associate { it.key to it.value }
-            sp.edit().putString(KEY_RECORDS, org.json.JSONObject(trimmed).toString()).apply()
-            log("记录已保存 id=${id.take(12)}… 共${trimmed.size}条")
+            val ordered = LinkedHashMap(map)
+            ordered[id] = endpoint
+            while (ordered.size > 300) {
+                val oldest = ordered.keys.firstOrNull() ?: break
+                ordered.remove(oldest)
+            }
+            sp.edit().putString(KEY_RECORDS, org.json.JSONObject(ordered).toString()).apply()
+            log("记录已保存 id=${id.take(12)}… 共${ordered.size}条")
         }.onFailure { logError("保存记录失败", it) }
     }
 
