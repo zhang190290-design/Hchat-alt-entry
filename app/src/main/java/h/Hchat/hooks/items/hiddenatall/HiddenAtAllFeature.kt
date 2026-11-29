@@ -195,7 +195,7 @@ class HiddenAtAllFeature : BaseFeature() {
                 val matcher = MethodMatcher()
                 matcher.usingStrings(listOf(INSERT_LOG_STRING))
                 matcher.paramCount(paramCount)
-                matcher.returnType(Long.TYPE)
+                matcher.returnType(java.lang.Long.TYPE)
                 find.matcher(matcher)
                 dexKit.findMethod(find)
                     .asSequence()
