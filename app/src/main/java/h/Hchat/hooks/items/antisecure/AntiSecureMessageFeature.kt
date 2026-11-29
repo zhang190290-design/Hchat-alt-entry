@@ -33,10 +33,10 @@ class AntiSecureMessageFeature : BaseFeature() {
     }
 
     private fun scheduleInstall(context: FeatureContext) {
-        DexInstallScheduler.schedule(ID, name()) { install(context) }
+        DexInstallScheduler.schedule(ID, name()) { installHooks(context) }
     }
 
-    private fun install(context: FeatureContext): Boolean {
+    private fun installHooks(context: FeatureContext): Boolean {
         val loader = runCatching { context.hostClassLoader() }.getOrNull() ?: return false
         val messageClass = KavaReflector.loadClass(MESSAGE_BASE_CLASS, loader)
         if (messageClass == null) {
