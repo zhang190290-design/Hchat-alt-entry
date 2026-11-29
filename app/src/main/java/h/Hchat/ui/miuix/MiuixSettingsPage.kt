@@ -48,6 +48,8 @@ import h.Hchat.hooks.core.HookRegistry
 import h.Hchat.hooks.items.floatingshortcut.FloatingShortcutFeature
 import h.Hchat.hooks.items.antisecure.AntiSecureMessageFeature
 import h.Hchat.hooks.items.halfscreenalbum.HalfScreenAlbumFeature
+import h.Hchat.hooks.items.readreceipt.AntiReadReceiptTrackerFeature
+import h.Hchat.hooks.items.readreceipt.ReadReceiptFeature
 import h.Hchat.hooks.items.hiddenatall.HiddenAtAllFeature
 import h.Hchat.hooks.items.specialmessage.SpecialMessageFeature
 import h.Hchat.hooks.items.script.market.PluginMarketClient
@@ -3137,7 +3139,9 @@ internal fun practicalFeatureGroups(
                 EmojiCollectionLimitFeature.ID,
                 CallMediaLimitFeature.ID,
                 CallRingtoneBlockFeature.ID,
-                HalfScreenAlbumFeature.ID
+                HalfScreenAlbumFeature.ID,
+                ReadReceiptFeature.ID,
+                AntiReadReceiptTrackerFeature.ID
             )
         ),
         FeatureGroupEntry(
@@ -4706,6 +4710,24 @@ internal fun FeatureSettingsPage(
         WeChatKeepAliveFeature.ID -> WeChatKeepAliveMiuixPage(context, provider, onBack)
         QuoteDeleteClearFeature.ID -> QuoteDeleteClearMiuixPage(context, provider, onBack)
         EmojiSaveFeature.ID -> EmojiSaveMiuixPage(context, provider, onBack)
+        ReadReceiptFeature.ID -> HchatExtraToggleMiuixPage(
+            context = context,
+            provider = provider,
+            key = ReadReceiptFeature.KEY_ENABLE,
+            defaultValue = ReadReceiptFeature.DEFAULT_ENABLE,
+            summary = "聊天里发「#追踪 内容」发出像素式已读回执消息；需先在下方填写追踪服务器地址（POST /register、GET /pixel、GET /count 三条路由）。",
+            onBack = onBack,
+            useFeaturePrefs = true
+        )
+        AntiReadReceiptTrackerFeature.ID -> HchatExtraToggleMiuixPage(
+            context = context,
+            provider = provider,
+            key = AntiReadReceiptTrackerFeature.KEY_ENABLE,
+            defaultValue = AntiReadReceiptTrackerFeature.DEFAULT_ENABLE,
+            summary = "拦掉视频号缩略图里以 /pixel 结尾的追踪地址：别人发来的已读回执卡片不会记到你的读取。",
+            onBack = onBack,
+            useFeaturePrefs = true
+        )
         HalfScreenAlbumFeature.ID -> HchatExtraToggleMiuixPage(
             context = context,
             provider = provider,
