@@ -17,6 +17,7 @@ import h.Hchat.utils.KavaReflector
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.query.FindMethod
 import org.luckypray.dexkit.query.matchers.MethodMatcher
+import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 
 /**
@@ -35,7 +36,9 @@ class HiddenAtAllFeature : BaseFeature() {
     private data class PendingAt(
         val talker: String,
         val wxids: String,
-        val expireAt: Long
+        val expireAt: Long,
+        /** 入库时绑定的那条消息对象，getter 阶段只认它，保证一次只生效一条。 */
+        @Volatile var messageRef: WeakReference<Any>? = null
     )
 
     @Volatile
@@ -132,16 +135,22 @@ class HiddenAtAllFeature : BaseFeature() {
                 HookRegistry.get().hook(method, object : HookCallback {
                     override fun after(param: HookParam) {
                         val item = pending ?: return
-                        if (System.currentTimeMillis() > item.expireAt) return
+                        if (System.currentTimeMillis() > item.expireAt) {
+                            pending = null
+                            return
+                        }
                         val source = param.result as? String ?: return
                         if (!source.contains("<msgsource")) return
                         if (source.contains("atuserlist")) return
                         val message = param.thisObject ?: return
+                        val bound = item.messageRef?.get()
+                        if (bound != null && bound !== message) return
                         if (readIntField(message, "field_isSend") != 1) return
                         if (readStringField(message, "field_talker") != item.talker) return
                         param.result = mergeIntoSource(source, item.wxids)
+                        item.messageRef = WeakReference(message)
                         pending = null
-                        log("getter 注入 ${method.name} len=${source.length}")
+                        log("getter 注入 ${method.name} len=${source.length}（已释放标记）")
                     }
                 })
             }.isSuccess
@@ -192,12 +201,11 @@ class HiddenAtAllFeature : BaseFeature() {
                         pending = null
                         return
                     }
-                    val typeCode = readIntField(message, "field_type")
-                    // 文本消息改在 msgsource getter 上注入，绕开入库存档后正文 at 重建
-                    if (typeCode == 1) return
-                    pending = null
                     injectAtUserList(message, item, mergeNode)
-                    log("入库注入完成 type=$typeCode talker=${item.talker}")
+                    item.messageRef = WeakReference(message)
+                    // 不在这里消费 pending：文本消息的 msgsource 会在组包阶段重建，
+                    // 需要 getter 路径在同一对象上补写后再释放。
+                    log("入库注入完成 type=${readIntField(message, "field_type")}，等待 getter 确认")
                 }
             })
         }.onFailure {
