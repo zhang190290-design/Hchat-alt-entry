@@ -9,19 +9,17 @@ import h.Hchat.hooks.core.BaseFeature
 import h.Hchat.hooks.core.DexInstallScheduler
 import h.Hchat.hooks.core.FeatureContext
 import h.Hchat.hooks.items.script.ScriptSendButtonHook
-import java.util.concurrent.ConcurrentHashMap
+import h.Hchat.preferences.ConfigStore
 
 /**
  * 安全消息。
  *
- * 开关：设置 → 实用 → 安全消息。开启后发出的文本消息带 `<sec_msg_node>`（clip-len=0 等），
- * 接收方长按不显示复制、选择、转发等菜单项。`#安全消息` 仍可在当前会话临时切链接模式
- * （sec-ctrl-flag=1）。发送失败会自动退回普通文本发送，避免丢消息。
+ * 设置 → 实用 → 增强 → 安全消息（总开关），或聊天里发 `#安全` 切换（与设置页读写同一配置键）。
+ * 开启后发出的文本消息带 `<sec_msg_node>`（clip-len=0 等），接收方长按不显示复制、选择、转发。
+ * 发送失败会自动退回微信普通文本发送，避免丢消息。
  */
 class SpecialMessageFeature : BaseFeature() {
 
-    private val secureTalkers = ConcurrentHashMap<String, Boolean>()
-    private val linkTalkers = ConcurrentHashMap<String, Boolean>()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun featureId(): String = ID
@@ -42,11 +40,6 @@ class SpecialMessageFeature : BaseFeature() {
         }
     }
 
-    override fun onFeatureDestroy(context: FeatureContext) {
-        secureTalkers.clear()
-        linkTalkers.clear()
-    }
-
     private fun scheduleSendButtonHook(context: FeatureContext) {
         DexInstallScheduler.schedule(
             "shared:send_button",
@@ -58,48 +51,46 @@ class SpecialMessageFeature : BaseFeature() {
     }
 
     private fun handleSendButton(context: FeatureContext, rawText: String): Boolean {
-        val enabled = featureBoolean(KEY_ENABLE, DEFAULT_ENABLE)
         val text = rawText.trim()
         if (text.isEmpty()) return false
-        val talker = currentTalker()
-        if (talker.isBlank()) return false
 
-        // 链接模式仍可用命令临时切换：只影响当前会话，不依赖设置页开关
-        if (text == COMMAND_SECURE_LINK) {
-            if (!enabled) {
-                toast(context, "请先在设置里开启「安全消息」")
+        // #安全：切换总开关，与设置页 Switch 读写同一个键
+        if (text == COMMAND) {
+            val sp = runCatching { ConfigStore(context.hostContext()).getFeaturePrefs(ID) }.getOrNull()
+            if (sp == null) {
+                logError("安全消息：取配置失败", null)
                 return true
             }
-            val on = linkTalkers[talker] != true
-            if (on) linkTalkers[talker] = true else linkTalkers.remove(talker)
-            toast(context, if (on) "当前聊天已开启链接安全消息" else "当前聊天已关闭链接安全消息")
-            log("切换链接安全消息 talker=$talker enabled=$on")
-            return true
-        }
-        if (text == COMMAND_SECURE) {
-            toast(context, if (enabled) "安全消息已在设置里开启" else "请先在设置里开启「安全消息」")
+            val next = !sp.getBoolean(KEY_ENABLE, DEFAULT_ENABLE)
+            sp.edit().putBoolean(KEY_ENABLE, next).apply()
+            toast(context, if (next) "安全消息已开启" else "安全消息已关闭")
+            log("$COMMAND enabled=$next")
             return true
         }
 
-        if (!enabled) return false
+        if (!featureBoolean(KEY_ENABLE, DEFAULT_ENABLE)) return false
 
-        val link = linkTalkers[talker] == true
-        val sent = sendSecure(talker, text, link)
-        log("发送安全消息 talker=$talker link=$link sent=$sent len=${text.length}")
+        val talker = currentTalker()
+        if (talker.isBlank()) {
+            logError("安全消息：未取到当前会话 talker", null)
+            return false
+        }
+        val sent = sendSecure(talker, text)
+        log("发送安全消息 talker=$talker sent=$sent len=${text.length}")
         if (!sent) {
-            // 发送失败时不拦截，交回微信按普通文本发送，避免丢消息
+            // 发送失败不拦截，交回微信按普通文本发送，避免丢消息
             return false
         }
         toast(context, "已发送安全消息")
         return true
     }
 
-    private fun sendSecure(talker: String, text: String, link: Boolean): Boolean {
+    private fun sendSecure(talker: String, text: String): Boolean {
         val api = WeChatApis.messages() ?: run {
             logError("安全消息：消息 API 未就绪", null)
             return false
         }
-        val source = runCatching { SecureMsgSource.build(link) }.getOrElse {
+        val source = runCatching { SecureMsgSource.build() }.getOrElse {
             logError("安全消息：节点构造失败", it)
             return false
         }
@@ -128,8 +119,7 @@ class SpecialMessageFeature : BaseFeature() {
         const val ID = "special_message"
         const val KEY_ENABLE = "special_message_enable"
         const val DEFAULT_ENABLE = false
-        const val COMMAND_SECURE = "#安全"
-        const val COMMAND_SECURE_LINK = "#安全消息"
+        const val COMMAND = "#安全"
         private const val TAG = "[Hchat:SecureMsg]"
     }
 }
