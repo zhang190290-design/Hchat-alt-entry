@@ -1,0 +1,225 @@
+package h.Hchat.hooks.items.readreceipt
+
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.widget.TextView
+import h.Hchat.event.Events
+import h.Hchat.hooks.core.BaseFeature
+import h.Hchat.hooks.core.DexInstallScheduler
+import h.Hchat.hooks.core.FeatureContext
+import h.Hchat.hooks.core.HookCallback
+import h.Hchat.hooks.core.HookParam
+import h.Hchat.hooks.core.HookRegistry
+import h.Hchat.utils.HLog
+import h.Hchat.utils.KavaReflector
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+/**
+ * 已读计数显示。
+ *
+ * 自己发出的追踪消息（msgsource 里带 /pixel?wxId&id 的引用卡片）在绑定到聊天列表时，
+ * 查一次服务器 /count，把「已读 N 人」追加到该条消息的时间行（holder 的 timeTV）。
+ *
+ * 只在本地渲染，不随消息发出；行被复用时按 tag 还原原生时间文案。
+ */
+class ReadReceiptDisplayFeature : BaseFeature() {
+
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .build()
+    }
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** 每条追踪消息的已读计数缓存：id -> count。 */
+    private val counts = ConcurrentHashMap<String, Int>()
+    /** 正在查询中的 id，避免同一行反复刷新时并发多次请求。 */
+    private val inflight = ConcurrentHashMap.newKeySet<String>()
+    /** 每个 timeTV 的原生文案，行复用时按它还原。 */
+    private val nativeTexts = WeakHashMap<TextView, String>()
+    /** timeTV 当前代表的消息 id，防止异步回写打到被复用的行上。 */
+    private val boundIds = WeakHashMap<TextView, String>()
+
+    override fun featureId(): String = ID
+
+    override fun name(): String = "已读计数显示"
+
+    override fun onFeatureInit(context: FeatureContext) {
+        registerSettingsProvider(ReadReceiptDisplaySettingsProvider())
+    }
+
+    override fun onFeatureInstall(context: FeatureContext) {
+        scheduleInstall(context)
+        subscribe(Events.DexReady::class.java) { scheduleInstall(context) }
+    }
+
+    private fun scheduleInstall(context: FeatureContext) {
+        DexInstallScheduler.schedule(ID, name()) { installHooks(context) }
+    }
+
+    private fun installHooks(context: FeatureContext): Boolean {
+        if (installed) return true
+        val bind = locateBindMethod(context) ?: return false
+        return runCatching {
+            HookRegistry.get().hook(bind, object : HookCallback {
+                override fun after(param: HookParam) {
+                    if (!featureBoolean(KEY_ENABLE, DEFAULT_ENABLE)) return
+                    val holder = param.args?.getOrNull(0) ?: return
+                    val timeView = findTimeView(holder) ?: return
+                    val message = resolveMessage(param) ?: return
+                    val content = readString(message, "field_content") + readString(message, "field_msgSource")
+                    val match = PIXEL_REGEX.find(content) ?: run { restoreNative(timeView); return }
+                    if (readInt(message, "field_isSend") != 1) return
+                    val id = match.groupValues[1].lowercase()
+                    val endpoint = lookupEndpoint(context, id) ?: return
+                    stamp(timeView, id)
+                    counts[id]?.let { render(timeView, it) }
+                    refresh(endpoint, id, timeView)
+                }
+            })
+            installed = true
+            log("已读计数显示已装载 ${bind.declaringClass?.name}#${bind.name}")
+            true
+        }.getOrElse {
+            logError("hook 消息绑定失败", it)
+            false
+        }
+    }
+
+    // ================= 定位与取值 =================
+
+    private fun locateBindMethod(context: FeatureContext): java.lang.reflect.Method? =
+        runCatching {
+            val dexKit = context.dexKitBridge()
+            val loader = context.hostClassLoader()
+            val find = org.luckypray.dexkit.query.FindMethod()
+            find.matcher(org.luckypray.dexkit.query.matchers.MethodMatcher().apply {
+                usingStrings(listOf("MicroMsg.MvvmChattingItem", "[onBindView]"))
+            })
+            dexKit.findMethod(find)
+                .asSequence()
+                .mapNotNull { data -> runCatching { data.getMethodInstance(loader) }.getOrNull() }
+                .firstOrNull { method ->
+                    method.returnType == Void.TYPE && method.parameterCount >= 2 &&
+                        findTimeViewOfType(method.parameterTypes[0]) != null
+                }
+        }.getOrNull()
+
+    private fun findTimeViewOfType(holderClass: Class<*>): java.lang.reflect.Field? {
+        var current: Class<*>? = holderClass
+        while (current != null && current != Any::class.java) {
+            val field = KavaReflector.declaredFields(current).firstOrNull {
+                it.name == "timeTV" && TextView::class.java.isAssignableFrom(it.type)
+            }
+            if (field != null) return field
+            current = current.superclass
+        }
+        return null
+    }
+
+    private fun findTimeView(holder: Any): TextView? =
+        runCatching { KavaReflector.readField(findTimeViewOfType(holder.javaClass), holder) as? TextView }.getOrNull()
+
+    /** onBindView 的第二个参数通常就是当前行的消息对象；取不到时退化为第一个非基础类型参数。 */
+    private fun resolveMessage(param: HookParam): Any? {
+        val args = param.args ?: return null
+        for (index in 1 until args.size) {
+            val value = args[index] ?: continue
+            if (readString(value, "field_content").isNotEmpty() || readString(value, "field_msgSource").isNotEmpty()) {
+                return value
+            }
+        }
+        return null
+    }
+
+    private fun readString(target: Any, name: String): String {
+        val value = KavaReflector.readField(target, name) ?: return ""
+        return value as? String ?: ""
+    }
+
+    private fun readInt(target: Any, name: String): Int {
+        val value = KavaReflector.readField(target, name) ?: return -1
+        return (value as? Number)?.toInt() ?: -1
+    }
+
+    // ================= 渲染 =================
+
+    private fun stamp(timeView: TextView, id: String) {
+        val previous = boundIds[timeView]
+        if (previous != id) {
+            nativeTexts[timeView] = timeView.text?.toString().orEmpty()
+            boundIds[timeView] = id
+        } else if (nativeTexts[timeView] == null) {
+            nativeTexts[timeView] = timeView.text?.toString().orEmpty()
+        }
+    }
+
+    private fun render(timeView: TextView, count: Int) {
+        val native = nativeTexts[timeView] ?: timeView.text?.toString().orEmpty()
+        if (nativeTexts[timeView] == null) nativeTexts[timeView] = native
+        val text = "$native | 已读 $count 人"
+        if (timeView.text?.toString() != text) timeView.text = text
+    }
+
+    private fun restoreNative(timeView: TextView) {
+        val native = nativeTexts.remove(timeView) ?: return
+        boundIds.remove(timeView)
+        if (timeView.text?.toString() != native) timeView.text = native
+    }
+
+    // ================= 查询 =================
+
+    private fun refresh(endpoint: String, id: String, timeView: TextView) {
+        if (counts.containsKey(id) || !inflight.add(id)) return
+        val ref = WeakReference(timeView)
+        Thread({
+            val count = runCatching {
+                val url = "$endpoint/count?wxId=&id=$id"
+                client.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    val body = response.body?.string().orEmpty()
+                    JSONObject(body).optInt("count", -1).takeIf { it >= 0 }
+                }
+            }.getOrNull()
+            inflight.remove(id)
+            if (count == null) return@Thread
+            counts[id] = count
+            mainHandler.post {
+                val view = ref.get() ?: return@post
+                if (boundIds[view] != id) return@post
+                render(view, count)
+                log("已读计数更新 id=${id.take(12)}… count=$count")
+            }
+        }, "HchatReadCount").start()
+    }
+
+    private fun lookupEndpoint(context: FeatureContext, id: String): String? = runCatching {
+        val sp = context.configStore().getFeaturePrefs(ReadReceiptFeature.ID)
+        val raw = sp.getString(ReadReceiptFeature.KEY_RECORDS, "").orEmpty()
+        if (raw.isBlank()) return null
+        JSONObject(raw).optString(id).takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    private fun log(message: String) {
+        HLog.e("$TAG $message")
+    }
+
+    companion object {
+        const val ID = "read_receipt_display"
+        const val KEY_ENABLE = "read_receipt_display_enable"
+        const val DEFAULT_ENABLE = true
+
+        private val PIXEL_REGEX = Regex("""/pixel\?wxId=[^&"<\s]*(?:&amp;|&)id=([0-9a-fA-F]{64})""")
+        private const val TAG = "[Hchat:ReadCount]"
+
+        @Volatile private var installed = false
+    }
+}
