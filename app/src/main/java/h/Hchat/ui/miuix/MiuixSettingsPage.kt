@@ -4709,7 +4709,7 @@ internal fun FeatureSettingsPage(
             provider = provider,
             key = HiddenAtAllFeature.KEY_ENABLE,
             defaultValue = HiddenAtAllFeature.DEFAULT_ENABLE,
-            summary = "在群聊里发送「#@全体 消息内容」：对方收到 @ 提醒，但正文里不出现 @ 文本。超过 200 人只提醒前 200 人。",
+            summary = "在群聊里发送「#艾特 消息内容」：对方收到 @ 提醒，但正文里不出现 @ 文本。超过 200 人只提醒前 200 人。",
             onBack = onBack,
             useFeaturePrefs = true
         )

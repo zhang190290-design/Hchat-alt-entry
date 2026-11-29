@@ -6,6 +6,6 @@ import h.Hchat.ui.SimpleFeatureSettingsProvider
 class HiddenAtAllSettingsProvider : SimpleFeatureSettingsProvider(
     HiddenAtAllFeature.ID,
     "隐蔽@全体",
-    "群聊里发「#@全体 消息内容」，对方收到@提醒但正文不显示@",
+    "群聊里发「#艾特 消息内容」，对方收到@提醒但正文不显示@",
     FeatureSettingsProvider.CATEGORY_ENHANCE
 )

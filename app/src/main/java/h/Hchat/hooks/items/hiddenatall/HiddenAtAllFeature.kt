@@ -27,7 +27,7 @@ import java.lang.reflect.Method
  * 所以在消息入库那一刻把 atuserlist 注入 MsgInfo 的 msgsource，正文原样发出，
  * 对方收到 @ 提醒但看不到任何 @ 文本。
  *
- * 入口用指令：在群聊里发送 `#@全体 消息内容`（或 `#@所有人 ...`）。
+ * 入口用指令：在群聊里发送 `#艾特 消息内容`。
  */
 class HiddenAtAllFeature : BaseFeature() {
 
@@ -235,7 +235,7 @@ class HiddenAtAllFeature : BaseFeature() {
         const val ID = "hidden_at_all"
         const val KEY_ENABLE = "hidden_at_all_enable"
         const val DEFAULT_ENABLE = true
-        val COMMANDS = listOf("#@全体", "#@所有人")
+        val COMMANDS = listOf("#艾特")
         const val MAX_AT_USERS = 200
         private const val PENDING_TTL_MS = 15_000L
         private const val INSERT_LOG_STRING = "Error insert message msg:%s talker:%s"
