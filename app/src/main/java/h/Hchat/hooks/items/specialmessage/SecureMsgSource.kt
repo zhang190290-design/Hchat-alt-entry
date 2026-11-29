@@ -25,8 +25,22 @@ internal object SecureMsgSource {
         Regex("<$field\\b[^>]*>.*?</$field\\s*>|<$field\\b[^>]*/>", RegexOption.DOT_MATCHES_ALL)
     }
 
-    /** 生成可直接作为 msgsource 传入发送构造器的完整串。 */
-    fun build(link: Boolean): String = appendNode("", link)
+    /**
+     * 生成 sec_msg_node 的内部字段串（不含 <sec_msg_node> 外壳）。
+     * 发送时作为 HashMap 的 value，键名 sec_msg_node 由微信合并进 <msgsource>。
+     */
+    fun build(link: Boolean): String = nodeInner(link)
+
+    private fun nodeInner(link: Boolean): String {
+        val flag = if (link) "1" else ""
+        val preview = if (link) 1 else 0
+        return "<sfn>1</sfn><show-h5><![CDATA[]]></show-h5>" +
+            "<clip-len>0</clip-len><share-tip-url><![CDATA[]]></share-tip-url>" +
+            "<sec-ctrl-flag><![CDATA[$flag]]></sec-ctrl-flag><fold-reduce>0</fold-reduce>" +
+            "<media-to-emoji>0</media-to-emoji><block-range>0</block-range>" +
+            "<bubble-type>2</bubble-type><preview-type>$preview</preview-type>" +
+            "<url-click-type>$preview</url-click-type>"
+    }
 
     internal fun appendNode(source: String, link: Boolean): String {
         val flag = if (link) "1" else ""

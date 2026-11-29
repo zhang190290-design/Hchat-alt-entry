@@ -812,16 +812,19 @@ public final class WeChatMessageApi {
     }
 
     /**
-     * 发送带自定义 msgSource 的文本消息（8.0.80 起六参构造器尾参即 <msgsource>）。
-     * 用于「安全消息」：把 sec_msg_node 塞进 msgsource，使接收方长按无法复制/选择。
+     * 发送带自定义 msgsource 节点的文本消息（安全消息用）。
+     *
+     * 依据：NetSceneSendMsg(String,String,int,int,Object) 在 flag & 1 且 Object 为 HashMap 时，
+     * 把 HashMap 合并进 <msgsource>。8.0.80 实测文本请求构造器是五参（无 String msgSource 尾参），
+     * 因此走 HashMap 路径；nodeXml 为 sec_msg_node 的内部字段串。
      */
-    public boolean sendTextWithMsgSource(String talker, String text, String msgSource) {
+    public boolean sendTextWithMsgSource(String talker, String text, String nodeXml) {
         if (TextUtils.isEmpty(talker) || TextUtils.isEmpty(text)) {
             log("发送安全消息失败: talker/text 为空");
             return false;
         }
-        if (msgSource == null || msgSource.isEmpty()) {
-            log("发送安全消息失败: msgSource 为空");
+        if (TextUtils.isEmpty(nodeXml)) {
+            log("发送安全消息失败: 节点内容为空");
             return false;
         }
         if (!isAvailable()) {
@@ -830,12 +833,15 @@ public final class WeChatMessageApi {
         }
         installNetworkHook();
         try {
+            HashMap<String, String> sourceArgs = new HashMap<>();
+            sourceArgs.put("sec_msg_node", nodeXml);
             String formattedText = OutgoingTextDecoratorRegistry.decorateText(talker, text);
-            Object request = newTextRequest(talker, formattedText, SEND_FLAG_NORMAL, null, msgSource);
+            int sendFlag = SEND_FLAG_NORMAL | 1;
+            Object request = newTextRequest(talker, formattedText, sendFlag, sourceArgs);
             boolean result = networkDispatcher.send(request);
             if (result) dispatchLocalSend(talker, formattedText, MESSAGE_TYPE_TEXT, null);
             log("发送安全消息" + (result ? "成功" : "失败") + ": " + talker
-                    + " msgSourceLen=" + msgSource.length());
+                    + " nodeLen=" + nodeXml.length() + " flag=" + sendFlag);
             return result;
         } catch (Throwable e) {
             log("发送安全消息异常: " + e.getMessage());
