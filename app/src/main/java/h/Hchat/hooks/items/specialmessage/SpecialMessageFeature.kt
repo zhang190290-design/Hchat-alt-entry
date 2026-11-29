@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
  * 安全消息。
  *
  * 开关：设置 → 实用 → 安全消息。开启后发出的文本消息带 `<sec_msg_node>`（clip-len=0 等），
- * 接收方长按不显示复制、选择、转发等菜单项。`#安全链` 仍可在当前会话临时切链接模式
+ * 接收方长按不显示复制、选择、转发等菜单项。`#安全消息` 仍可在当前会话临时切链接模式
  * （sec-ctrl-flag=1）。发送失败会自动退回普通文本发送，避免丢消息。
  */
 class SpecialMessageFeature : BaseFeature() {
@@ -129,7 +129,7 @@ class SpecialMessageFeature : BaseFeature() {
         const val KEY_ENABLE = "special_message_enable"
         const val DEFAULT_ENABLE = false
         const val COMMAND_SECURE = "#安全"
-        const val COMMAND_SECURE_LINK = "#安全链"
+        const val COMMAND_SECURE_LINK = "#安全消息"
         private const val TAG = "[Hchat:SecureMsg]"
     }
 }
