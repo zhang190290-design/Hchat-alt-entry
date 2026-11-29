@@ -70,7 +70,9 @@ class HiddenAtAllFeature : BaseFeature() {
     }
 
     private fun scheduleHookInstall(context: FeatureContext) {
-        DexInstallScheduler.schedule(ID, name()) { installInsertHook(context) }
+        DexInstallScheduler.schedule(ID, name()) {
+            installInsertHook(context) and installSourceGetterHooks(context)
+        }
     }
 
     // ================= 指令入口 =================
@@ -114,6 +116,53 @@ class HiddenAtAllFeature : BaseFeature() {
 
     // ================= 入库注入 =================
 
+    /**
+     * 文本消息走 msgsource getter 注入：无参、返回 String、且返回值以 <msgsource 开头的方法。
+     * 组包阶段读 msgsource 时改返回值，避开入库后微信按正文重建 at 结构的时机。
+     */
+    private fun installSourceGetterHooks(context: FeatureContext): Boolean {
+        val loader = runCatching { context.hostClassLoader() }.getOrNull() ?: return false
+        val cls = KavaReflector.loadClass(MESSAGE_BASE_CLASS, loader) ?: return false
+        var installed = 0
+        for (method in KavaReflector.declaredMethods(cls)) {
+            if (method.parameterCount != 0) continue
+            if (method.returnType != String::class.java) continue
+            if (java.lang.reflect.Modifier.isStatic(method.modifiers)) continue
+            val hooked = runCatching {
+                HookRegistry.get().hook(method, object : HookCallback {
+                    override fun after(param: HookParam) {
+                        val item = pending ?: return
+                        if (System.currentTimeMillis() > item.expireAt) return
+                        val source = param.result as? String ?: return
+                        if (!source.contains("<msgsource")) return
+                        if (source.contains("atuserlist")) return
+                        val message = param.thisObject ?: return
+                        if (readIntField(message, "field_isSend") != 1) return
+                        if (readStringField(message, "field_talker") != item.talker) return
+                        param.result = mergeIntoSource(source, item.wxids)
+                        pending = null
+                        log("getter 注入 ${method.name} len=${source.length}")
+                    }
+                })
+            }.isSuccess
+            if (hooked) installed++
+        }
+        log("msgsource getter hook 安装 $installed 个")
+        return installed > 0
+    }
+
+    private fun mergeIntoSource(source: String, wxids: String): String {
+        val node = "<atuserlist><![CDATA[$wxids]]></atuserlist>"
+        return if (source.contains("<msgsource>")) {
+            source.replaceFirst("<msgsource>", "<msgsource>$node")
+        } else if (source.contains("<msgsource")) {
+            val idx = source.indexOf('>', source.indexOf("<msgsource"))
+            if (idx >= 0) source.substring(0, idx + 1) + node + source.substring(idx + 1) else "<msgsource>$node$source</msgsource>"
+        } else {
+            "<msgsource>$node$source</msgsource>"
+        }
+    }
+
     private fun installInsertHook(context: FeatureContext): Boolean {
         val loader = runCatching { context.hostClassLoader() }.getOrNull() ?: return false
         val dexKit = runCatching { context.dexKitBridge() }.getOrNull() ?: return false
@@ -144,9 +193,11 @@ class HiddenAtAllFeature : BaseFeature() {
                         return
                     }
                     val typeCode = readIntField(message, "field_type")
+                    // 文本消息改在 msgsource getter 上注入，绕开入库存档后正文 at 重建
+                    if (typeCode == 1) return
                     pending = null
                     injectAtUserList(message, item, mergeNode)
-                    log("注入完成 type=$typeCode talker=${item.talker}")
+                    log("入库注入完成 type=$typeCode talker=${item.talker}")
                 }
             })
         }.onFailure {
