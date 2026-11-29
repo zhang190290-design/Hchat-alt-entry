@@ -46,6 +46,7 @@ import h.Hchat.crash.CrashReportSettingsProvider
 import h.Hchat.hooks.api.ui.HchatAgentIconDrawable
 import h.Hchat.hooks.core.HookRegistry
 import h.Hchat.hooks.items.floatingshortcut.FloatingShortcutFeature
+import h.Hchat.hooks.items.antisecure.AntiSecureMessageFeature
 import h.Hchat.hooks.items.specialmessage.SpecialMessageFeature
 import h.Hchat.hooks.items.script.market.PluginMarketClient
 import h.Hchat.hooks.items.script.market.PluginMarketSettings
@@ -4702,6 +4703,15 @@ internal fun FeatureSettingsPage(
         WeChatKeepAliveFeature.ID -> WeChatKeepAliveMiuixPage(context, provider, onBack)
         QuoteDeleteClearFeature.ID -> QuoteDeleteClearMiuixPage(context, provider, onBack)
         EmojiSaveFeature.ID -> EmojiSaveMiuixPage(context, provider, onBack)
+        AntiSecureMessageFeature.ID -> HchatExtraToggleMiuixPage(
+            context = context,
+            provider = provider,
+            key = AntiSecureMessageFeature.KEY_ENABLE,
+            defaultValue = AntiSecureMessageFeature.DEFAULT_ENABLE,
+            summary = "开启后，收到的安全消息会移除 msgsource 里的安全节点，长按恢复复制、选择、转发。仅 8.0.80（3220）验证。",
+            onBack = onBack,
+            useFeaturePrefs = true
+        )
         SpecialMessageFeature.ID -> HchatExtraToggleMiuixPage(
             context = context,
             provider = provider,

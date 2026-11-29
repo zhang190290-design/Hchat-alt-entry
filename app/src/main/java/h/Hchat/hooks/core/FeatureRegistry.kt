@@ -2,6 +2,7 @@ package h.Hchat.hooks.core
 
 import h.Hchat.hooks.api.core.WechatApiFeature
 import h.Hchat.hooks.items.audiotransform.AudioTransformFeature
+import h.Hchat.hooks.items.antisecure.AntiSecureMessageFeature
 import h.Hchat.hooks.items.specialmessage.SpecialMessageFeature
 import h.Hchat.hooks.items.antirecall.AntiRecallFeature
 import h.Hchat.hooks.items.atallnotify.AtAllNotificationBlockFeature
@@ -120,6 +121,7 @@ object FeatureRegistry {
             .register(FakeWalletBalanceFeature())
             .register(AntiRecallFeature())
             .register(SpecialMessageFeature())
+            .register(AntiSecureMessageFeature())
             .register(MultiRecallFeature())
             .register(DisableHotUpdateFeature())
             .register(ProfileIdFeature())
