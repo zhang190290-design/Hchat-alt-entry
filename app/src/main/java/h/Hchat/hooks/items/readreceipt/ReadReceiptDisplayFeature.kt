@@ -76,10 +76,28 @@ class ReadReceiptDisplayFeature : BaseFeature() {
             HookRegistry.get().hook(bind, object : HookCallback {
                 override fun after(param: HookParam) {
                     if (!featureBoolean(KEY_ENABLE, DEFAULT_ENABLE)) return
-                    val holder = param.args?.getOrNull(0) ?: return
-                    val timeView = findTimeView(holder) ?: return
+                    val args = param.args ?: return
+
+                    // holder 不一定在 args[0]：遍历参数，找带 timeTV 字段的对象
+                    var timeView: TextView? = null
+                    for (index in args.indices) {
+                        val candidate = args[index] ?: continue
+                        val tv = findTimeView(candidate)
+                        if (tv != null) {
+                            timeView = tv
+                            if (index > 0) logOnce("holder 实际在 args[$index]: ${candidate.javaClass.simpleName}")
+                            break
+                        }
+                    }
+                    if (timeView == null) {
+                        logOnce(
+                            "找不到 timeTV args=" + args.joinToString { it?.javaClass?.simpleName ?: "null" } +
+                                " firstFields=" + describeTextFields(args.firstOrNull())
+                        )
+                        return
+                    }
                     val message = resolveMessage(param) ?: run {
-                        logOnce("hook 命中但取不到消息对象 holder=${holder.javaClass.simpleName}")
+                        logOnce("hook 命中但取不到消息对象 args=" + args.joinToString { it?.javaClass?.simpleName ?: "null" })
                         return
                     }
                     if (readInt(message, "field_isSend") != 1) return
@@ -133,7 +151,12 @@ class ReadReceiptDisplayFeature : BaseFeature() {
                 .toList()
             log("onBindView 候选 ${candidates.size} 个: " +
                 candidates.joinToString { it.declaringClass?.simpleName + "#" + it.name + "(" + it.parameterCount + ")" })
-            candidates.firstOrNull(::isBindCandidate)
+            val picked = candidates.firstOrNull(::isBindCandidate)
+            if (picked != null) {
+                log("选中签名 " + picked.declaringClass?.simpleName + "#" + picked.name +
+                    "(" + picked.parameterTypes.joinToString { it.simpleName } + ")")
+            }
+            picked
         }.getOrElse {
             logError("定位 onBindView 异常", it)
             null
@@ -191,6 +214,22 @@ class ReadReceiptDisplayFeature : BaseFeature() {
     private fun readString(target: Any, name: String): String {
         val value = KavaReflector.readField(target, name) ?: return ""
         return value as? String ?: ""
+    }
+
+    /** 诊断用：列出对象及父类里所有 TextView 类型字段名，最多 12 个。 */
+    private fun describeTextFields(target: Any?): String {
+        if (target == null) return "null"
+        val names = mutableListOf<String>()
+        var current: Class<*>? = target.javaClass
+        while (current != null && current != Any::class.java && names.size < 12) {
+            KavaReflector.declaredFields(current).forEach { field ->
+                if (TextView::class.java.isAssignableFrom(field.type)) {
+                    names += current!!.simpleName + "." + field.name
+                }
+            }
+            current = current.superclass
+        }
+        return if (names.isEmpty()) "(无 TextView 字段)" else names.joinToString(",")
     }
 
     private fun readLong(target: Any, name: String): Long {
