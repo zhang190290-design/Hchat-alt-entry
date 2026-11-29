@@ -50,7 +50,7 @@ class AntiReadReceiptTrackerFeature : BaseFeature() {
             logError("未定位到视频号图片加载入口（FinderLoaderApi / #loadImage url=）", null)
             return false
         }
-        runCatching {
+        return runCatching {
             HookRegistry.get().hook(method, object : HookCallback {
                 override fun before(param: HookParam) {
                     if (!featureBoolean(KEY_ENABLE, DEFAULT_ENABLE)) return
