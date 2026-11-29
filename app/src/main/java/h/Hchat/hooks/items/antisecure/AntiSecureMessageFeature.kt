@@ -55,7 +55,7 @@ class AntiSecureMessageFeature : BaseFeature() {
     }
 
     /**
-     * 快捷指令：#反安全消息。
+     * 快捷指令：#反安全。
      * 与设置页开关读写同一个 feature prefs 键，二者互为镜像；发出去即切换开关状态。
      */
     private fun handleCommand(context: FeatureContext, rawText: String): Boolean {
@@ -130,7 +130,7 @@ class AntiSecureMessageFeature : BaseFeature() {
         const val ID = "anti_secure_message"
         const val KEY_ENABLE = "anti_secure_message_enable"
         const val DEFAULT_ENABLE = false
-        const val COMMAND = "#反安全消息"
+        const val COMMAND = "#反安全"
 
         /** 8.0.80 消息基类；G 字段为 msgsource 原文。其他版本未验证。 */
         private const val MESSAGE_BASE_CLASS = "lm.d8"
