@@ -92,7 +92,8 @@ class ReadReceiptDisplayFeature : BaseFeature() {
                     if (timeView == null) {
                         logOnce(
                             "找不到 timeTV args=" + args.joinToString { it?.javaClass?.simpleName ?: "null" } +
-                                " firstFields=" + describeTextFields(args.firstOrNull())
+                                " arg0Views=" + describeViewFields(args.firstOrNull()) +
+                                " arg0Tag=" + describeTag(args.firstOrNull())
                         )
                         return
                     }
@@ -196,8 +197,43 @@ class ReadReceiptDisplayFeature : BaseFeature() {
         return null
     }
 
-    private fun findTimeView(holder: Any): TextView? =
-        runCatching { KavaReflector.readField(findTimeViewOfType(holder.javaClass), holder) as? TextView }.getOrNull()
+    /**
+     * 取时间行：
+     * 1) holder 自身/父类有 timeTV 字段；
+     * 2) holder 的 View 字段（itemView 等）上，tag 对象里有 timeTV（微信原生做法）；
+     * 3) 最后在 View 树里找带时间样式的 TextView。
+     */
+    private fun findTimeView(holder: Any): TextView? {
+        findTimeViewOfType(holder.javaClass)?.let {
+            KavaReflector.readField(it, holder) as? TextView
+        }?.let { return it }
+
+        val rootView = findRootView(holder)
+        if (rootView != null) {
+            val tag = rootView.tag
+            if (tag != null) {
+                findTimeViewOfType(tag.javaClass)?.let {
+                    KavaReflector.readField(it, tag) as? TextView
+                }?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun findRootView(holder: Any): View? {
+        var current: Class<*>? = holder.javaClass
+        while (current != null && current != Any::class.java) {
+            KavaReflector.declaredFields(current).forEach { field ->
+                if (View::class.java.isAssignableFrom(field.type)) {
+                    val value = KavaReflector.readField(field, holder)
+                    if (value is View) return value
+                }
+            }
+            current = current.superclass
+        }
+        if (holder is View) return holder
+        return null
+    }
 
     /** onBindView 的第二个参数通常就是当前行的消息对象；取不到时退化为第一个非基础类型参数。 */
     private fun resolveMessage(param: HookParam): Any? {
@@ -214,6 +250,28 @@ class ReadReceiptDisplayFeature : BaseFeature() {
     private fun readString(target: Any, name: String): String {
         val value = KavaReflector.readField(target, name) ?: return ""
         return value as? String ?: ""
+    }
+
+    /** 诊断：列出对象及父类里的 View 类型字段名与 tag 类名。 */
+    private fun describeViewFields(target: Any?): String {
+        if (target == null) return "null"
+        val names = mutableListOf<String>()
+        var current: Class<*>? = target.javaClass
+        while (current != null && current != Any::class.java && names.size < 8) {
+            KavaReflector.declaredFields(current).forEach { field ->
+                if (View::class.java.isAssignableFrom(field.type)) {
+                    names += current!!.simpleName + "." + field.name
+                }
+            }
+            current = current.superclass
+        }
+        return if (names.isEmpty()) "(无 View 字段)" else names.joinToString(",")
+    }
+
+    private fun describeTag(target: Any?): String {
+        val view = target?.let { if (it is View) it else runCatching { findRootView(it) }.getOrNull() } ?: return "无View"
+        val tag = view.tag ?: return "tag=null"
+        return tag.javaClass.simpleName + "/" + describeTextFields(tag)
     }
 
     /** 诊断用：列出对象及父类里所有 TextView 类型字段名，最多 12 个。 */
