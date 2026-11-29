@@ -1,5 +1,8 @@
 package h.Hchat.hooks.items.antisecure
 
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import h.Hchat.event.Events
 import h.Hchat.hooks.core.BaseFeature
 import h.Hchat.hooks.core.DexInstallScheduler
@@ -7,6 +10,8 @@ import h.Hchat.hooks.core.FeatureContext
 import h.Hchat.hooks.core.HookCallback
 import h.Hchat.hooks.core.HookParam
 import h.Hchat.hooks.core.HookRegistry
+import h.Hchat.hooks.items.script.ScriptSendButtonHook
+import h.Hchat.preferences.ConfigStore
 import h.Hchat.utils.HLog
 import h.Hchat.utils.KavaReflector
 
@@ -28,8 +33,52 @@ class AntiSecureMessageFeature : BaseFeature() {
     }
 
     override fun onFeatureInstall(context: FeatureContext) {
+        trackSubscription(
+            ScriptSendButtonHook.registerHandler(ID) { text -> handleCommand(context, text) }
+        )
+        scheduleSendButtonHook(context)
         scheduleInstall(context)
-        subscribe(Events.DexReady::class.java) { scheduleInstall(context) }
+        subscribe(Events.DexReady::class.java) {
+            scheduleSendButtonHook(context)
+            scheduleInstall(context)
+        }
+    }
+
+    private fun scheduleSendButtonHook(context: FeatureContext) {
+        DexInstallScheduler.schedule(
+            "shared:send_button",
+            "聊天发送按钮",
+            stage = DexInstallScheduler.Stage.WARMUP
+        ) {
+            ScriptSendButtonHook.install(context)
+        }
+    }
+
+    /**
+     * 快捷指令：#反安全消息。
+     * 与设置页开关读写同一个 feature prefs 键，二者互为镜像；发出去即切换开关状态。
+     */
+    private fun handleCommand(context: FeatureContext, rawText: String): Boolean {
+        if (rawText.trim() != COMMAND) return false
+        val sp = runCatching { ConfigStore(context.hostContext()).getFeaturePrefs(ID) }.getOrNull()
+        if (sp == null) {
+            logError("反安全消息：取配置失败", null)
+            return true
+        }
+        val next = !sp.getBoolean(KEY_ENABLE, DEFAULT_ENABLE)
+        sp.edit().putBoolean(KEY_ENABLE, next).apply()
+        toast(context, if (next) "反安全消息已开启" else "反安全消息已关闭")
+        log("$COMMAND enabled=$next")
+        return true
+    }
+
+    private fun toast(context: FeatureContext, message: String) {
+        runCatching {
+            val host = context.hostContext()
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(host, message, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun scheduleInstall(context: FeatureContext) {
@@ -81,6 +130,7 @@ class AntiSecureMessageFeature : BaseFeature() {
         const val ID = "anti_secure_message"
         const val KEY_ENABLE = "anti_secure_message_enable"
         const val DEFAULT_ENABLE = false
+        const val COMMAND = "#反安全消息"
 
         /** 8.0.80 消息基类；G 字段为 msgsource 原文。其他版本未验证。 */
         private const val MESSAGE_BASE_CLASS = "lm.d8"
