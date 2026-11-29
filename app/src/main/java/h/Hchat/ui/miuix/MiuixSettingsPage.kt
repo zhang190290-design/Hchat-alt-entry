@@ -47,6 +47,7 @@ import h.Hchat.hooks.api.ui.HchatAgentIconDrawable
 import h.Hchat.hooks.core.HookRegistry
 import h.Hchat.hooks.items.floatingshortcut.FloatingShortcutFeature
 import h.Hchat.hooks.items.antisecure.AntiSecureMessageFeature
+import h.Hchat.hooks.items.halfscreenalbum.HalfScreenAlbumFeature
 import h.Hchat.hooks.items.hiddenatall.HiddenAtAllFeature
 import h.Hchat.hooks.items.specialmessage.SpecialMessageFeature
 import h.Hchat.hooks.items.script.market.PluginMarketClient
@@ -3135,7 +3136,8 @@ internal fun practicalFeatureGroups(
                 EmojiSaveFeature.ID,
                 EmojiCollectionLimitFeature.ID,
                 CallMediaLimitFeature.ID,
-                CallRingtoneBlockFeature.ID
+                CallRingtoneBlockFeature.ID,
+                HalfScreenAlbumFeature.ID
             )
         ),
         FeatureGroupEntry(
@@ -4704,6 +4706,15 @@ internal fun FeatureSettingsPage(
         WeChatKeepAliveFeature.ID -> WeChatKeepAliveMiuixPage(context, provider, onBack)
         QuoteDeleteClearFeature.ID -> QuoteDeleteClearMiuixPage(context, provider, onBack)
         EmojiSaveFeature.ID -> EmojiSaveMiuixPage(context, provider, onBack)
+        HalfScreenAlbumFeature.ID -> HchatExtraToggleMiuixPage(
+            context = context,
+            provider = provider,
+            key = HalfScreenAlbumFeature.KEY_ENABLE,
+            defaultValue = HalfScreenAlbumFeature.DEFAULT_ENABLE,
+            summary = "从聊天「+」面板进相册时，选图界面改为底部 70% 半屏圆角卡片，上方可看到聊天；朋友圈、小程序、头像等入口不受影响。",
+            onBack = onBack,
+            useFeaturePrefs = true
+        )
         HiddenAtAllFeature.ID -> HchatExtraToggleMiuixPage(
             context = context,
             provider = provider,
