@@ -98,7 +98,7 @@ class HalfScreenAlbumFeature : BaseFeature() {
     /** 相册本身要保留竖屏请求；预览页/搜索页的运行时请求是多余的，会顺带把窗口改成不透明。 */
     private fun hookOrientation(loader: ClassLoader): Int {
         val clazz = KavaReflector.loadClass(MM_FRAGMENT_ACTIVITY, loader) ?: return 0
-        val method = KavaReflector.findMethod(clazz, "setRequestedOrientation", Int::class.javaPrimitiveType)
+        val method = KavaReflector.findMethod(clazz, "setRequestedOrientation", Int::class.javaPrimitiveType!!)
             ?: return 0
         return runCatching {
             HookRegistry.get().hook(method, object : HookCallback {
@@ -201,8 +201,8 @@ class HalfScreenAlbumFeature : BaseFeature() {
 
     private fun optOutStatusBarPadding(activity: Activity) {
         runCatching {
-            findSuperMethod(activity, "customfixStatusbar", Boolean::class.javaPrimitiveType)?.invoke(activity, true)
-            findSuperMethod(activity, "fixStatusbar", Boolean::class.javaPrimitiveType)?.invoke(activity, false)
+            findSuperMethod(activity, "customfixStatusbar", Boolean::class.javaPrimitiveType!!)?.invoke(activity, true)
+            findSuperMethod(activity, "fixStatusbar", Boolean::class.javaPrimitiveType!!)?.invoke(activity, false)
         }
     }
 
