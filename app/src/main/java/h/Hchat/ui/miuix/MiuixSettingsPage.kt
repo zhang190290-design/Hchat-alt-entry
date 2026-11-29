@@ -4701,6 +4701,15 @@ internal fun FeatureSettingsPage(
         WeChatKeepAliveFeature.ID -> WeChatKeepAliveMiuixPage(context, provider, onBack)
         QuoteDeleteClearFeature.ID -> QuoteDeleteClearMiuixPage(context, provider, onBack)
         EmojiSaveFeature.ID -> EmojiSaveMiuixPage(context, provider, onBack)
+        SpecialMessageFeature.ID -> HchatExtraToggleMiuixPage(
+            context = context,
+            provider = provider,
+            key = SpecialMessageFeature.KEY_ENABLE,
+            defaultValue = SpecialMessageFeature.DEFAULT_ENABLE,
+            summary = "开启后发出的文本消息带上安全节点，接收方长按不显示复制、选择、转发等菜单项。发送失败会自动退回普通文本。",
+            onBack = onBack,
+            useFeaturePrefs = true
+        )
         EmojiCollectionLimitFeature.ID -> HchatExtraToggleMiuixPage(
             context = context,
             provider = provider,

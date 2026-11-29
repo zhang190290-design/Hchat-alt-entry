@@ -14,9 +14,9 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * 安全消息。
  *
- * 用法：在聊天里发送 `#安全` 切换当前会话的安全消息模式，之后该会话发出的文本消息
- * 会带上 `<sec_msg_node>`（clip-len=0 等），接收方长按不显示复制、选择、转发等菜单项。
- * 再次发送 `#安全` 关闭。`#安全链` 切换「链接安全消息」模式（sec-ctrl-flag=1）。
+ * 开关：设置 → 实用 → 安全消息。开启后发出的文本消息带 `<sec_msg_node>`（clip-len=0 等），
+ * 接收方长按不显示复制、选择、转发等菜单项。`#安全链` 仍可在当前会话临时切链接模式
+ * （sec-ctrl-flag=1）。发送失败会自动退回普通文本发送，避免丢消息。
  */
 class SpecialMessageFeature : BaseFeature() {
 
@@ -58,42 +58,40 @@ class SpecialMessageFeature : BaseFeature() {
     }
 
     private fun handleSendButton(context: FeatureContext, rawText: String): Boolean {
-        if (!featureBoolean(KEY_ENABLE, true)) return false
+        val enabled = featureBoolean(KEY_ENABLE, DEFAULT_ENABLE)
         val text = rawText.trim()
         if (text.isEmpty()) return false
         val talker = currentTalker()
-        if (talker.isBlank()) {
-            logError("安全消息：未取到当前会话 talker", null)
-            return false
+        if (talker.isBlank()) return false
+
+        // 链接模式仍可用命令临时切换：只影响当前会话，不依赖设置页开关
+        if (text == COMMAND_SECURE_LINK) {
+            if (!enabled) {
+                toast(context, "请先在设置里开启「安全消息」")
+                return true
+            }
+            val on = linkTalkers[talker] != true
+            if (on) linkTalkers[talker] = true else linkTalkers.remove(talker)
+            toast(context, if (on) "当前聊天已开启链接安全消息" else "当前聊天已关闭链接安全消息")
+            log("切换链接安全消息 talker=$talker enabled=$on")
+            return true
+        }
+        if (text == COMMAND_SECURE) {
+            toast(context, if (enabled) "安全消息已在设置里开启" else "请先在设置里开启「安全消息」")
+            return true
         }
 
-        when (text) {
-            COMMAND_SECURE -> {
-                val on = secureTalkers[talker] != true
-                if (on) secureTalkers[talker] = true else secureTalkers.remove(talker)
-                linkTalkers.remove(talker)
-                toast(context, if (on) "当前聊天已开启安全消息" else "当前聊天已关闭安全消息")
-                log("切换安全消息 talker=$talker enabled=$on")
-                return true
-            }
-            COMMAND_SECURE_LINK -> {
-                val on = linkTalkers[talker] != true
-                if (on) linkTalkers[talker] = true else linkTalkers.remove(talker)
-                secureTalkers.remove(talker)
-                toast(context, if (on) "当前聊天已开启链接安全消息" else "当前聊天已关闭链接安全消息")
-                log("切换链接安全消息 talker=$talker enabled=$on")
-                return true
-            }
-        }
+        if (!enabled) return false
 
         val link = linkTalkers[talker] == true
-        val secure = link || secureTalkers[talker] == true
-        if (!secure) return false
-
         val sent = sendSecure(talker, text, link)
         log("发送安全消息 talker=$talker link=$link sent=$sent len=${text.length}")
-        toast(context, if (sent) "已发送安全消息" else "安全消息发送失败，请查看模块日志")
-        return sent
+        if (!sent) {
+            // 发送失败时不拦截，交回微信按普通文本发送，避免丢消息
+            return false
+        }
+        toast(context, "已发送安全消息")
+        return true
     }
 
     private fun sendSecure(talker: String, text: String, link: Boolean): Boolean {
@@ -129,6 +127,7 @@ class SpecialMessageFeature : BaseFeature() {
     companion object {
         const val ID = "special_message"
         const val KEY_ENABLE = "special_message_enable"
+        const val DEFAULT_ENABLE = false
         const val COMMAND_SECURE = "#安全"
         const val COMMAND_SECURE_LINK = "#安全链"
         private const val TAG = "[Hchat:SecureMsg]"
