@@ -78,12 +78,31 @@ class ReadReceiptDisplayFeature : BaseFeature() {
                     if (!featureBoolean(KEY_ENABLE, DEFAULT_ENABLE)) return
                     val holder = param.args?.getOrNull(0) ?: return
                     val timeView = findTimeView(holder) ?: return
-                    val message = resolveMessage(param) ?: return
-                    val content = readString(message, "field_content") + readString(message, "field_msgSource")
-                    val match = PIXEL_REGEX.find(content) ?: run { restoreNative(timeView); return }
+                    val message = resolveMessage(param) ?: run {
+                        logOnce("hook 命中但取不到消息对象 holder=${holder.javaClass.simpleName}")
+                        return
+                    }
                     if (readInt(message, "field_isSend") != 1) return
-                    val id = match.groupValues[1].lowercase()
-                    val endpoint = lookupEndpoint(context, id) ?: return
+
+                    // 优先按 msgSvrId 匹配本地记录（不依赖 content 是否被微信改写）
+                    val svrid = readLong(message, "field_msgSvrId")
+                    val bySvrId = if (svrid > 0L) lookupBySvrId(context, svrid) else null
+                    val matched = bySvrId ?: run {
+                        val content = readString(message, "field_content") + readString(message, "field_msgSource")
+                        val m = PIXEL_REGEX.find(content)
+                        if (m == null) {
+                            logOnce("未匹配追踪消息 svrid=$svrid content=${content.take(60)}")
+                            restoreNative(timeView)
+                            return
+                        }
+                        m.groupValues[1].lowercase() to lookupEndpoint(context, m.groupValues[1].lowercase())
+                    }
+                    val id = matched.first
+                    val endpoint = matched.second
+                    if (endpoint.isNullOrBlank()) {
+                        logOnce("匹配到追踪消息但找不到 endpoint id=${id.take(12)}… (记录里没有这个 id)")
+                        return
+                    }
                     stamp(timeView, id)
                     counts[id]?.let { render(timeView, it) }
                     refresh(endpoint, id, timeView)
@@ -174,6 +193,31 @@ class ReadReceiptDisplayFeature : BaseFeature() {
         return value as? String ?: ""
     }
 
+    private fun readLong(target: Any, name: String): Long {
+        val value = KavaReflector.readField(target, name) ?: return 0L
+        return (value as? Number)?.toLong() ?: 0L
+    }
+
+    private val loggedOnce = ConcurrentHashMap.newKeySet<String>()
+    private fun logOnce(message: String) {
+        if (loggedOnce.size > 40 || !loggedOnce.add(message)) return
+        log(message)
+    }
+
+    /** 记录值格式 endpoint|svrid，按 svrid 反查。 */
+    private fun lookupBySvrId(context: FeatureContext, svrid: Long): Pair<String, String?>? = runCatching {
+        val raw = context.configStore().getFeaturePrefs(ReadReceiptFeature.ID)
+            .getString(ReadReceiptFeature.KEY_RECORDS, "").orEmpty()
+        if (raw.isBlank()) return null
+        val json = JSONObject(raw)
+        json.keys().forEach { key ->
+            val value = json.optString(key)
+            val parts = value.split("|")
+            if (parts.size >= 2 && parts[1] == svrid.toString()) return key to parts[0]
+        }
+        null
+    }.getOrNull()
+
     private fun readInt(target: Any, name: String): Int {
         val value = KavaReflector.readField(target, name) ?: return -1
         return (value as? Number)?.toInt() ?: -1
@@ -219,7 +263,10 @@ class ReadReceiptDisplayFeature : BaseFeature() {
                 }
             }.getOrNull()
             inflight.remove(id)
-            if (count == null) return@Thread
+            if (count == null) {
+                logOnce("count 查询失败 endpoint=$endpoint id=${id.take(12)}…")
+                return@Thread
+            }
             counts[id] = count
             mainHandler.post {
                 val view = ref.get() ?: return@post

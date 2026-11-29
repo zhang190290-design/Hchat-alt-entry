@@ -122,7 +122,13 @@ class ReadReceiptFeature : BaseFeature() {
                 val xml = buildTrackingXml(body, pixelUrl)
                 val sent = runCatching { WeChatApis.messages()?.sendXml(talker, xml) == true }
                     .getOrDefault(false)
-                if (sent) saveRecord(context, id, endpoint, createTime)
+                if (sent) {
+                    // 记下这条消息的 msgSvrId：绑定消息行时按它匹配，不依赖 content 里还留着 pixel URL
+                    val svrid = runCatching {
+                        WeChatApis.messageStore()?.queryHistoryMsg(talker, 1)?.firstOrNull()?.msgSvrId ?: 0L
+                    }.getOrDefault(0L)
+                    saveRecord(context, id, endpoint, createTime, svrid)
+                }
                 toast(context, if (sent) "已发送已读回执消息" else "发送失败")
                 log("发送结果 sent=$sent talker=$talker")
             }
@@ -190,7 +196,7 @@ class ReadReceiptFeature : BaseFeature() {
     }
 
     /** 记录 id → endpoint，供消息时间行显示「已读 N 人」时查询。最多保留 300 条。 */
-    private fun saveRecord(context: FeatureContext, id: String, endpoint: String, createTime: Long) {
+    private fun saveRecord(context: FeatureContext, id: String, endpoint: String, createTime: Long, svrid: Long) {
         runCatching {
             val sp = context.configStore().getFeaturePrefs(ID)
             val raw = sp.getString(KEY_RECORDS, "").orEmpty()
@@ -200,13 +206,13 @@ class ReadReceiptFeature : BaseFeature() {
                     json.keys().forEach { key -> put(key, json.optString(key)) }
                 }
             val ordered = LinkedHashMap(map)
-            ordered[id] = endpoint
+            ordered[id] = "$endpoint|$svrid"
             while (ordered.size > 300) {
                 val oldest = ordered.keys.firstOrNull() ?: break
                 ordered.remove(oldest)
             }
             sp.edit().putString(KEY_RECORDS, org.json.JSONObject(ordered).toString()).apply()
-            log("记录已保存 id=${id.take(12)}… 共${ordered.size}条")
+            log("记录已保存 id=${id.take(12)}… svrid=$svrid 共${ordered.size}条")
         }.onFailure { logError("保存记录失败", it) }
     }
 
