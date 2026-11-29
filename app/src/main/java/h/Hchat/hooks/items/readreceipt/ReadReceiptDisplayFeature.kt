@@ -67,7 +67,11 @@ class ReadReceiptDisplayFeature : BaseFeature() {
 
     private fun installHooks(context: FeatureContext): Boolean {
         if (installed) return true
-        val bind = locateBindMethod(context) ?: return false
+        val bind = locateBindMethod(context)
+        if (bind == null) {
+            logError("未定位到 onBindView，计数显示不生效", null)
+            return false
+        }
         return runCatching {
             HookRegistry.get().hook(bind, object : HookCallback {
                 override fun after(param: HookParam) {
@@ -104,14 +108,39 @@ class ReadReceiptDisplayFeature : BaseFeature() {
             find.matcher(org.luckypray.dexkit.query.matchers.MethodMatcher().apply {
                 usingStrings(listOf("MicroMsg.MvvmChattingItem", "[onBindView]"))
             })
-            dexKit.findMethod(find)
+            val candidates = dexKit.findMethod(find)
                 .asSequence()
                 .mapNotNull { data -> runCatching { data.getMethodInstance(loader) }.getOrNull() }
-                .firstOrNull { method ->
-                    method.returnType == Void.TYPE && method.parameterCount >= 2 &&
-                        findTimeViewOfType(method.parameterTypes[0]) != null
-                }
-        }.getOrNull()
+                .toList()
+            log("onBindView 候选 ${candidates.size} 个: " +
+                candidates.joinToString { it.declaringClass?.simpleName + "#" + it.name + "(" + it.parameterCount + ")" })
+            candidates.firstOrNull(::isBindCandidate)
+        }.getOrElse {
+            logError("定位 onBindView 异常", it)
+            null
+        }
+
+    /** 与 ChatTimeStyleFeature 一致：六参、首参是 ViewHolder、末参是 List。 */
+    private fun isBindCandidate(method: java.lang.reflect.Method): Boolean {
+        val types = method.parameterTypes
+        return method.returnType == Void.TYPE &&
+            types.size == 6 &&
+            isLikelyViewHolderClass(types[0]) &&
+            !types[1].isPrimitive &&
+            types[2] == Integer.TYPE &&
+            types[3] == Integer.TYPE &&
+            types[4] == java.lang.Boolean.TYPE &&
+            java.util.List::class.java.isAssignableFrom(types[5])
+    }
+
+    private fun isLikelyViewHolderClass(clazz: Class<*>): Boolean {
+        var current: Class<*>? = clazz
+        while (current != null && current != Any::class.java) {
+            if (KavaReflector.declaredFields(current).any { View::class.java.isAssignableFrom(it.type) }) return true
+            current = current.superclass
+        }
+        return false
+    }
 
     private fun findTimeViewOfType(holderClass: Class<*>): java.lang.reflect.Field? {
         var current: Class<*>? = holderClass
