@@ -80,4 +80,13 @@ jobs:
           done
           [ "$ok" = "1" ] || { echo "三次构建均失败"; exit 1; }
           ls -l app/build/outputs/apk/release/ dist/ 2>/dev/null || true
-          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: 上传 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hchat-${{ github.event.inputs.version_name || '6.6.7' }}-${{ github.event.inputs.version_code || '1031' }}
+          path: |
+            app/build/outputs/apk/release/*.apk
+            dist/*.apk
+          if-no-files-found: error
+          retention-days: 30
