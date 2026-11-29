@@ -782,19 +782,65 @@ public final class WeChatMessageApi {
         return newMessageRequest(talker, text, MESSAGE_TYPE_TEXT, sendFlag, sourceArgs);
     }
 
+    private Object newTextRequest(String talker, String text, int sendFlag, Object sourceArgs,
+                                  String msgSource) throws Throwable {
+        return newMessageRequest(talker, text, MESSAGE_TYPE_TEXT, sendFlag, sourceArgs, msgSource);
+    }
+
     private Object newMessageRequest(String talker,
                                      String content,
                                      int messageType,
                                      int sendFlag,
                                      Object sourceArgs) throws Throwable {
+        return newMessageRequest(talker, content, messageType, sendFlag, sourceArgs, null);
+    }
+
+    private Object newMessageRequest(String talker,
+                                     String content,
+                                     int messageType,
+                                     int sendFlag,
+                                     Object sourceArgs,
+                                     String msgSource) throws Throwable {
         Constructor<?> constructor = sourceArgs != null
                 ? dexFinder.sendTextMsgCtorObject
                 : dexFinder.sendTextMsgCtorLong != null
                     ? dexFinder.sendTextMsgCtorLong : dexFinder.sendTextMsgCtorObject;
         Object[] arguments = SendTextRequestArguments.create(
-                constructor, talker, content, messageType, sendFlag, sourceArgs);
+                constructor, talker, content, messageType, sendFlag, sourceArgs, msgSource);
         if (arguments == null) throw new IllegalStateException("无语义匹配的文本请求构造器");
         return KavaReflector.newInstance(constructor, arguments);
+    }
+
+    /**
+     * 发送带自定义 msgSource 的文本消息（8.0.80 起六参构造器尾参即 <msgsource>）。
+     * 用于「安全消息」：把 sec_msg_node 塞进 msgsource，使接收方长按无法复制/选择。
+     */
+    public boolean sendTextWithMsgSource(String talker, String text, String msgSource) {
+        if (TextUtils.isEmpty(talker) || TextUtils.isEmpty(text)) {
+            log("发送安全消息失败: talker/text 为空");
+            return false;
+        }
+        if (msgSource == null || msgSource.isEmpty()) {
+            log("发送安全消息失败: msgSource 为空");
+            return false;
+        }
+        if (!isAvailable()) {
+            log("发送安全消息失败: API 未就绪");
+            return false;
+        }
+        installNetworkHook();
+        try {
+            String formattedText = OutgoingTextDecoratorRegistry.decorateText(talker, text);
+            Object request = newTextRequest(talker, formattedText, SEND_FLAG_NORMAL, null, msgSource);
+            boolean result = networkDispatcher.send(request);
+            if (result) dispatchLocalSend(talker, formattedText, MESSAGE_TYPE_TEXT, null);
+            log("发送安全消息" + (result ? "成功" : "失败") + ": " + talker
+                    + " msgSourceLen=" + msgSource.length());
+            return result;
+        } catch (Throwable e) {
+            log("发送安全消息异常: " + e.getMessage());
+            return false;
+        }
     }
 
     private Object getPatExtensionInstance() {

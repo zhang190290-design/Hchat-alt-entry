@@ -22,8 +22,27 @@ public final class SendTextRequestArguments {
                                   int messageType,
                                   int sendFlag,
                                   Object sourceArgs) {
+        return create(constructor, talker, content, messageType, sendFlag, sourceArgs, null);
+    }
+
+    /**
+     * 带 msgSource 的组装：8.0.80 起的六参构造器尾参就是 <msgsource> 字符串。
+     * 五参构造器（无尾参）无法携带自定义 msgSource，此时返回 null 由调用方降级。
+     */
+    public static Object[] create(Constructor<?> constructor,
+                                  String talker,
+                                  String content,
+                                  int messageType,
+                                  int sendFlag,
+                                  Object sourceArgs,
+                                  String msgSource) {
         if (!isSupported(constructor)) return null;
         Class<?>[] types = constructor.getParameterTypes();
+        if (msgSource != null && types.length != 6) return null;
+        if (msgSource != null && types[4] == long.class) return null;
+        if (msgSource != null) {
+            return new Object[]{talker, content, messageType, sendFlag, sourceArgs, msgSource};
+        }
         if (types[4] == Object.class) {
             return types.length == 6
                     ? new Object[]{talker, content, messageType, sendFlag, sourceArgs, null}
