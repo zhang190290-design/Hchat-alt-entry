@@ -4710,15 +4710,7 @@ internal fun FeatureSettingsPage(
         WeChatKeepAliveFeature.ID -> WeChatKeepAliveMiuixPage(context, provider, onBack)
         QuoteDeleteClearFeature.ID -> QuoteDeleteClearMiuixPage(context, provider, onBack)
         EmojiSaveFeature.ID -> EmojiSaveMiuixPage(context, provider, onBack)
-        ReadReceiptFeature.ID -> HchatExtraToggleMiuixPage(
-            context = context,
-            provider = provider,
-            key = ReadReceiptFeature.KEY_ENABLE,
-            defaultValue = ReadReceiptFeature.DEFAULT_ENABLE,
-            summary = "聊天里发「#追踪 内容」发出像素式已读回执消息；需先在下方填写追踪服务器地址（POST /register、GET /pixel、GET /count 三条路由）。",
-            onBack = onBack,
-            useFeaturePrefs = true
-        )
+        ReadReceiptFeature.ID -> ReadReceiptMiuixPage(context, provider, onBack)
         AntiReadReceiptTrackerFeature.ID -> HchatExtraToggleMiuixPage(
             context = context,
             provider = provider,
