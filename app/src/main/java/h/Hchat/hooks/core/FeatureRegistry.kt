@@ -3,6 +3,7 @@ package h.Hchat.hooks.core
 import h.Hchat.hooks.api.core.WechatApiFeature
 import h.Hchat.hooks.items.audiotransform.AudioTransformFeature
 import h.Hchat.hooks.items.antisecure.AntiSecureMessageFeature
+import h.Hchat.hooks.items.hiddenatall.HiddenAtAllFeature
 import h.Hchat.hooks.items.specialmessage.SpecialMessageFeature
 import h.Hchat.hooks.items.antirecall.AntiRecallFeature
 import h.Hchat.hooks.items.atallnotify.AtAllNotificationBlockFeature
@@ -122,6 +123,7 @@ object FeatureRegistry {
             .register(AntiRecallFeature())
             .register(SpecialMessageFeature())
             .register(AntiSecureMessageFeature())
+            .register(HiddenAtAllFeature())
             .register(MultiRecallFeature())
             .register(DisableHotUpdateFeature())
             .register(ProfileIdFeature())

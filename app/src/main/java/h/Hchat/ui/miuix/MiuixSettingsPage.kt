@@ -47,6 +47,7 @@ import h.Hchat.hooks.api.ui.HchatAgentIconDrawable
 import h.Hchat.hooks.core.HookRegistry
 import h.Hchat.hooks.items.floatingshortcut.FloatingShortcutFeature
 import h.Hchat.hooks.items.antisecure.AntiSecureMessageFeature
+import h.Hchat.hooks.items.hiddenatall.HiddenAtAllFeature
 import h.Hchat.hooks.items.specialmessage.SpecialMessageFeature
 import h.Hchat.hooks.items.script.market.PluginMarketClient
 import h.Hchat.hooks.items.script.market.PluginMarketSettings
@@ -4703,6 +4704,15 @@ internal fun FeatureSettingsPage(
         WeChatKeepAliveFeature.ID -> WeChatKeepAliveMiuixPage(context, provider, onBack)
         QuoteDeleteClearFeature.ID -> QuoteDeleteClearMiuixPage(context, provider, onBack)
         EmojiSaveFeature.ID -> EmojiSaveMiuixPage(context, provider, onBack)
+        HiddenAtAllFeature.ID -> HchatExtraToggleMiuixPage(
+            context = context,
+            provider = provider,
+            key = HiddenAtAllFeature.KEY_ENABLE,
+            defaultValue = HiddenAtAllFeature.DEFAULT_ENABLE,
+            summary = "在群聊里发送「#@全体 消息内容」：对方收到 @ 提醒，但正文里不出现 @ 文本。超过 200 人只提醒前 200 人。",
+            onBack = onBack,
+            useFeaturePrefs = true
+        )
         AntiSecureMessageFeature.ID -> HchatExtraToggleMiuixPage(
             context = context,
             provider = provider,
