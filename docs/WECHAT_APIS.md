@@ -183,7 +183,7 @@ boolean custom = WeChatApis.message().sender().sendTextWithAtList(
 
 - `NetSceneSendMsg(String, String, int, int, Object)` 在 `flag & 1` 且 `Object instanceof HashMap` 时把 `HashMap` 合并进 `<msgsource>`。
 - 官方微信 8.0.80 的文本请求构造器在 `sourceArgs` 后增加 `String msgSource`；普通文本请求的调用点将该尾参设为 `null`。实现保留旧五参构造器，并按精确参数类型匹配五参或六参签名。
-- 隐蔽@全体（HiddenAtAllFeature）：微信的「有人@我」由服务端按 msgsource 的 `<atuserlist>` 里真实 wxid 推送，与正文是否有 @ 无关。实现于消息入库方法（`Error insert message msg:%s talker:%s`，8.0.80 为三参 `(MsgInfo,boolean,boolean)->long`）hook before 阶段把 `<atuserlist>` 注入 MsgInfo 的 msgsource；优先反射调用节点合并方法（锚点正则字面量 `(?s)<alnode[^>]*>.*?</alnode>`，`static (MsgInfo,String,boolean)->void`），失败则回退直接改写 msgsource 字段（8.0.80 为 `lm.d8.G`）。入口为群聊指令 `#艾特 内容`，单次最多 200 人。
+- 隐蔽@全体（HiddenAtAllFeature）：微信的「有人@我」由服务端按 msgsource 的 `<atuserlist>` 里真实 wxid 推送，与正文是否有 @ 无关。实现于消息入库方法（`Error insert message msg:%s talker:%s`，8.0.80 为三参 `(MsgInfo,boolean,boolean)->long`）hook before 阶段把 `<atuserlist>` 注入 MsgInfo 的 msgsource；优先反射调用节点合并方法（锚点正则字面量 `(?s)<alnode[^>]*>.*?</alnode>`，`static (MsgInfo,String,boolean)->void`），失败则回退直接改写 msgsource 字段（8.0.80 为 `lm.d8.G`）。入口为群聊指令 `#艾特`：指令本身不发送，下一条消息（任意类型）入库时注入，消费一次即清空（60 秒窗口）。注入前校验 `field_isSend==1` 与 `field_talker`，避免误改接收消息。单次最多 200 人。
 - 接收侧反安全消息：8.0.80 的消息基类 `lm.d8`，字段 `G` 存 msgsource 原文，`parseBuff()` 负责反序列化。`AntiSecureMessageFeature` 在 `parseBuff` 之后剥掉 `<sec_msg_node>` 并写回 `G`，使本机长按恢复复制/选择/转发。混淆类名与字段名硬编码，换微信版本需重新确认。
 - `WeChatMessageApi.sendTextWithMsgSource(talker, text, nodeXml)` 走 `flag | 1` + `HashMap{"sec_msg_node" -> 内部字段}` 的官方合并路径发出安全消息。实测 8.0.80 的文本请求构造器为五参（无 `String msgSource` 尾参），六参路径会抛「无语义匹配的文本请求构造器」，因此不要依赖尾参。
 - 微信 `ChatFooter/AtSomeOneHelper` 在 8.0.49、8.0.58、8.0.72、8.0.74 中均生成 `atuserlist -> <![CDATA[wxid1,wxid2]]>`。

@@ -27,14 +27,14 @@ import java.lang.reflect.Method
  * 所以在消息入库那一刻把 atuserlist 注入 MsgInfo 的 msgsource，正文原样发出，
  * 对方收到 @ 提醒但看不到任何 @ 文本。
  *
- * 入口用指令：在群聊里发送 `#艾特 消息内容`。
+ * 入口用指令：群聊里先发 `#艾特`（指令本身不会发出去），下一条消息（文本/图片/表情/语音等）
+ * 自动注入 atuserlist，只生效一条。
  */
 class HiddenAtAllFeature : BaseFeature() {
 
     private data class PendingAt(
         val talker: String,
         val wxids: String,
-        val text: String,
         val expireAt: Long
     )
 
@@ -77,13 +77,7 @@ class HiddenAtAllFeature : BaseFeature() {
 
     private fun handleCommand(context: FeatureContext, rawText: String): Boolean {
         if (!featureBoolean(KEY_ENABLE, DEFAULT_ENABLE)) return false
-        val text = rawText.trim()
-        val command = COMMANDS.firstOrNull { text.startsWith(it) } ?: return false
-        val body = text.removePrefix(command).trim()
-        if (body.isEmpty()) {
-            toast(context, "用法：$command 消息内容")
-            return true
-        }
+        if (rawText.trim() != COMMAND) return false
         val talker = currentTalker()
         if (!talker.endsWith("@chatroom")) {
             toast(context, "隐蔽@全体只能在群聊使用")
@@ -96,18 +90,10 @@ class HiddenAtAllFeature : BaseFeature() {
             logError("群成员为空 talker=$talker", null)
             return true
         }
-        pending = PendingAt(talker, wxids.joinToString(","), body, System.currentTimeMillis() + PENDING_TTL_MS)
-        val sent = runCatching { WeChatApis.messages()?.sendText(talker, body) == true }
-            .getOrElse {
-                logError("发送失败 talker=$talker", it)
-                false
-            }
-        if (!sent) pending = null
-        log("指令发送 talker=$talker 人数=${wxids.size} sent=$sent")
-        toast(
-            context,
-            if (sent) "已发送（隐蔽@${wxids.size}人）" else "发送失败，请查看模块日志"
-        )
+        pending = PendingAt(talker, wxids.joinToString(","), System.currentTimeMillis() + PENDING_TTL_MS)
+        toast(context, "下一条消息将隐蔽@全体（${wxids.size}人），仅生效一条")
+        log("指令已接管 talker=$talker 人数=${wxids.size}")
+        // 指令本身不发送，输入框由发送按钮 hook 清空
         return true
     }
 
@@ -148,8 +134,19 @@ class HiddenAtAllFeature : BaseFeature() {
                         return
                     }
                     val message = param.args?.getOrNull(0) ?: return
+                    // 只处理自己发出、且会话匹配的消息；其他类型（图片/表情/语音）同样放行
+                    val isSend = readIntField(message, "field_isSend")
+                    if (isSend != 1) return
+                    val talker = readStringField(message, "field_talker")
+                    if (talker.isNotBlank() && talker != item.talker) {
+                        log("会话不匹配，丢弃 talker=$talker 期望=${item.talker}")
+                        pending = null
+                        return
+                    }
+                    val typeCode = readIntField(message, "field_type")
                     pending = null
                     injectAtUserList(message, item, mergeNode)
+                    log("注入完成 type=$typeCode talker=${item.talker}")
                 }
             })
         }.onFailure {
@@ -185,6 +182,16 @@ class HiddenAtAllFeature : BaseFeature() {
         runCatching { field.set(message, merged) }
             .onSuccess { log("已通过字段写入注入 atuserlist 人数=${item.wxids.split(',').size}") }
             .onFailure { logError("字段写入失败", it) }
+    }
+
+    private fun readIntField(target: Any, name: String): Int {
+        val field = runCatching { KavaReflector.findFieldRecursive(target.javaClass, name) }.getOrNull() ?: return -1
+        return runCatching { (field.get(target) as? Number)?.toInt() ?: -1 }.getOrDefault(-1)
+    }
+
+    private fun readStringField(target: Any, name: String): String {
+        val field = runCatching { KavaReflector.findFieldRecursive(target.javaClass, name) }.getOrNull() ?: return ""
+        return runCatching { field.get(target) as? String }.getOrNull().orEmpty()
     }
 
     private fun locateInsertMessage(dexKit: DexKitBridge, loader: ClassLoader): Method? {
@@ -235,9 +242,9 @@ class HiddenAtAllFeature : BaseFeature() {
         const val ID = "hidden_at_all"
         const val KEY_ENABLE = "hidden_at_all_enable"
         const val DEFAULT_ENABLE = true
-        val COMMANDS = listOf("#艾特")
+        const val COMMAND = "#艾特"
         const val MAX_AT_USERS = 200
-        private const val PENDING_TTL_MS = 15_000L
+        private const val PENDING_TTL_MS = 60_000L
         private const val INSERT_LOG_STRING = "Error insert message msg:%s talker:%s"
         private const val ALNODE_REGEX_STRING = "(?s)<alnode[^>]*>.*?</alnode>"
         private const val TAG = "[Hchat:HiddenAtAll]"
