@@ -782,19 +782,71 @@ public final class WeChatMessageApi {
         return newMessageRequest(talker, text, MESSAGE_TYPE_TEXT, sendFlag, sourceArgs);
     }
 
+    private Object newTextRequest(String talker, String text, int sendFlag, Object sourceArgs,
+                                  String msgSource) throws Throwable {
+        return newMessageRequest(talker, text, MESSAGE_TYPE_TEXT, sendFlag, sourceArgs, msgSource);
+    }
+
     private Object newMessageRequest(String talker,
                                      String content,
                                      int messageType,
                                      int sendFlag,
                                      Object sourceArgs) throws Throwable {
+        return newMessageRequest(talker, content, messageType, sendFlag, sourceArgs, null);
+    }
+
+    private Object newMessageRequest(String talker,
+                                     String content,
+                                     int messageType,
+                                     int sendFlag,
+                                     Object sourceArgs,
+                                     String msgSource) throws Throwable {
         Constructor<?> constructor = sourceArgs != null
                 ? dexFinder.sendTextMsgCtorObject
                 : dexFinder.sendTextMsgCtorLong != null
                     ? dexFinder.sendTextMsgCtorLong : dexFinder.sendTextMsgCtorObject;
         Object[] arguments = SendTextRequestArguments.create(
-                constructor, talker, content, messageType, sendFlag, sourceArgs);
+                constructor, talker, content, messageType, sendFlag, sourceArgs, msgSource);
         if (arguments == null) throw new IllegalStateException("无语义匹配的文本请求构造器");
         return KavaReflector.newInstance(constructor, arguments);
+    }
+
+    /**
+     * 发送带自定义 msgsource 节点的文本消息（安全消息用）。
+     *
+     * 依据：NetSceneSendMsg(String,String,int,int,Object) 在 flag & 1 且 Object 为 HashMap 时，
+     * 把 HashMap 合并进 <msgsource>。8.0.80 实测文本请求构造器是五参（无 String msgSource 尾参），
+     * 因此走 HashMap 路径；nodeXml 为 sec_msg_node 的内部字段串。
+     */
+    public boolean sendTextWithMsgSource(String talker, String text, String nodeXml) {
+        if (TextUtils.isEmpty(talker) || TextUtils.isEmpty(text)) {
+            log("发送安全消息失败: talker/text 为空");
+            return false;
+        }
+        if (TextUtils.isEmpty(nodeXml)) {
+            log("发送安全消息失败: 节点内容为空");
+            return false;
+        }
+        if (!isAvailable()) {
+            log("发送安全消息失败: API 未就绪");
+            return false;
+        }
+        installNetworkHook();
+        try {
+            HashMap<String, String> sourceArgs = new HashMap<>();
+            sourceArgs.put("sec_msg_node", nodeXml);
+            String formattedText = OutgoingTextDecoratorRegistry.decorateText(talker, text);
+            int sendFlag = SEND_FLAG_NORMAL | 1;
+            Object request = newTextRequest(talker, formattedText, sendFlag, sourceArgs);
+            boolean result = networkDispatcher.send(request);
+            if (result) dispatchLocalSend(talker, formattedText, MESSAGE_TYPE_TEXT, null);
+            log("发送安全消息" + (result ? "成功" : "失败") + ": " + talker
+                    + " nodeLen=" + nodeXml.length() + " flag=" + sendFlag);
+            return result;
+        } catch (Throwable e) {
+            log("发送安全消息异常: " + e.getMessage());
+            return false;
+        }
     }
 
     private Object getPatExtensionInstance() {

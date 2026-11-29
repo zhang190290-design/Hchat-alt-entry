@@ -46,6 +46,9 @@ import h.Hchat.crash.CrashReportSettingsProvider
 import h.Hchat.hooks.api.ui.HchatAgentIconDrawable
 import h.Hchat.hooks.core.HookRegistry
 import h.Hchat.hooks.items.floatingshortcut.FloatingShortcutFeature
+import h.Hchat.hooks.items.antisecure.AntiSecureMessageFeature
+import h.Hchat.hooks.items.hiddenatall.HiddenAtAllFeature
+import h.Hchat.hooks.items.specialmessage.SpecialMessageFeature
 import h.Hchat.hooks.items.script.market.PluginMarketClient
 import h.Hchat.hooks.items.script.market.PluginMarketSettings
 import h.Hchat.hooks.items.floatingshortcut.FloatingShortcutGlyph
@@ -4701,6 +4704,33 @@ internal fun FeatureSettingsPage(
         WeChatKeepAliveFeature.ID -> WeChatKeepAliveMiuixPage(context, provider, onBack)
         QuoteDeleteClearFeature.ID -> QuoteDeleteClearMiuixPage(context, provider, onBack)
         EmojiSaveFeature.ID -> EmojiSaveMiuixPage(context, provider, onBack)
+        HiddenAtAllFeature.ID -> HchatExtraToggleMiuixPage(
+            context = context,
+            provider = provider,
+            key = HiddenAtAllFeature.KEY_ENABLE,
+            defaultValue = HiddenAtAllFeature.DEFAULT_ENABLE,
+            summary = "在群聊里发送「#艾特 消息内容」：对方收到 @ 提醒，但正文里不出现 @ 文本。超过 200 人只提醒前 200 人。",
+            onBack = onBack,
+            useFeaturePrefs = true
+        )
+        AntiSecureMessageFeature.ID -> HchatExtraToggleMiuixPage(
+            context = context,
+            provider = provider,
+            key = AntiSecureMessageFeature.KEY_ENABLE,
+            defaultValue = AntiSecureMessageFeature.DEFAULT_ENABLE,
+            summary = "开启后，收到的安全消息会移除 msgsource 里的安全节点，长按恢复复制、选择、转发。仅 8.0.80（3220）验证。",
+            onBack = onBack,
+            useFeaturePrefs = true
+        )
+        SpecialMessageFeature.ID -> HchatExtraToggleMiuixPage(
+            context = context,
+            provider = provider,
+            key = SpecialMessageFeature.KEY_ENABLE,
+            defaultValue = SpecialMessageFeature.DEFAULT_ENABLE,
+            summary = "开启后发出的文本消息带上安全节点，接收方长按不显示复制、选择、转发等菜单项。发送失败会自动退回普通文本。",
+            onBack = onBack,
+            useFeaturePrefs = true
+        )
         EmojiCollectionLimitFeature.ID -> HchatExtraToggleMiuixPage(
             context = context,
             provider = provider,
