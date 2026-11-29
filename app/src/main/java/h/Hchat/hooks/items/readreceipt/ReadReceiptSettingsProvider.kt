@@ -17,9 +17,3 @@ class ReadReceiptSettingsProvider : SimpleFeatureSettingsProvider(
     FeatureSettingsProvider.CATEGORY_PRACTICAL
 )
 
-class ReadReceiptDisplaySettingsProvider : SimpleFeatureSettingsProvider(
-    ReadReceiptDisplayFeature.ID,
-    "已读计数显示",
-    "自己发出的追踪消息在时间行追加「已读 N 人」，只在本地显示",
-    FeatureSettingsProvider.CATEGORY_PRACTICAL
-)

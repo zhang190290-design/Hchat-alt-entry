@@ -49,7 +49,6 @@ import h.Hchat.hooks.items.floatingshortcut.FloatingShortcutFeature
 import h.Hchat.hooks.items.antisecure.AntiSecureMessageFeature
 import h.Hchat.hooks.items.halfscreenalbum.HalfScreenAlbumFeature
 import h.Hchat.hooks.items.readreceipt.AntiReadReceiptTrackerFeature
-import h.Hchat.hooks.items.readreceipt.ReadReceiptDisplayFeature
 import h.Hchat.hooks.items.readreceipt.ReadReceiptFeature
 import h.Hchat.hooks.items.hiddenatall.HiddenAtAllFeature
 import h.Hchat.hooks.items.specialmessage.SpecialMessageFeature
@@ -3142,8 +3141,7 @@ internal fun practicalFeatureGroups(
                 CallRingtoneBlockFeature.ID,
                 HalfScreenAlbumFeature.ID,
                 ReadReceiptFeature.ID,
-                AntiReadReceiptTrackerFeature.ID,
-                ReadReceiptDisplayFeature.ID
+                AntiReadReceiptTrackerFeature.ID
             )
         ),
         FeatureGroupEntry(
@@ -4713,15 +4711,6 @@ internal fun FeatureSettingsPage(
         QuoteDeleteClearFeature.ID -> QuoteDeleteClearMiuixPage(context, provider, onBack)
         EmojiSaveFeature.ID -> EmojiSaveMiuixPage(context, provider, onBack)
         ReadReceiptFeature.ID -> ReadReceiptMiuixPage(context, provider, onBack)
-        ReadReceiptDisplayFeature.ID -> HchatExtraToggleMiuixPage(
-            context = context,
-            provider = provider,
-            key = ReadReceiptDisplayFeature.KEY_ENABLE,
-            defaultValue = ReadReceiptDisplayFeature.DEFAULT_ENABLE,
-            summary = "自己发出的追踪消息在时间行追加「已读 N 人」，按需查询服务器 /count；只在本地显示，不随消息发出。",
-            onBack = onBack,
-            useFeaturePrefs = true
-        )
         AntiReadReceiptTrackerFeature.ID -> HchatExtraToggleMiuixPage(
             context = context,
             provider = provider,
