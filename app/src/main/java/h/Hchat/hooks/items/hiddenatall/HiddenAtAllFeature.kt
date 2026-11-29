@@ -296,6 +296,8 @@ class HiddenAtAllFeature : BaseFeature() {
         const val COMMAND = "#艾特"
         const val MAX_AT_USERS = 200
         private const val PENDING_TTL_MS = 60_000L
+        /** 8.0.80 消息基类；msgsource 存在字段 G。 */
+        private const val MESSAGE_BASE_CLASS = "lm.d8"
         private const val INSERT_LOG_STRING = "Error insert message msg:%s talker:%s"
         private const val ALNODE_REGEX_STRING = "(?s)<alnode[^>]*>.*?</alnode>"
         private const val TAG = "[Hchat:HiddenAtAll]"
