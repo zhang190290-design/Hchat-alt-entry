@@ -71,6 +71,8 @@ class HiddenAtAllFeature : BaseFeature() {
 
     private fun scheduleHookInstall(context: FeatureContext) {
         DexInstallScheduler.schedule(ID, name()) { installInsertHook(context) }
+        // 诊断探针：记录发送组包时刻，与注入时刻对比
+        DexInstallScheduler.schedule("$ID:sendprobe", "发送探针") { installSendProbe(context) > 0 }
     }
 
     // ================= 指令入口 =================
@@ -146,7 +148,7 @@ class HiddenAtAllFeature : BaseFeature() {
                     val typeCode = readIntField(message, "field_type")
                     pending = null
                     injectAtUserList(message, item, mergeNode)
-                    log("注入完成 type=$typeCode talker=${item.talker}")
+                    log("注入完成 type=$typeCode talker=${item.talker} at=${android.os.SystemClock.elapsedRealtime()}")
                 }
             })
         }.onFailure {
@@ -192,6 +194,43 @@ class HiddenAtAllFeature : BaseFeature() {
     private fun readStringField(target: Any, name: String): String {
         val field = runCatching { KavaReflector.findFieldRecursive(target.javaClass, name) }.getOrNull() ?: return ""
         return runCatching { field.get(target) as? String }.getOrNull().orEmpty()
+    }
+
+    /**
+     * 诊断用：hook 发送请求的 doScene，记录真正组包/发包的时刻。
+     * 与「注入完成 at=…」的时间戳对比，就能判断注入是否早于组包。
+     */
+    private fun installSendProbe(context: FeatureContext): Int {
+        val dexKit = runCatching { context.dexKitBridge() }.getOrNull() ?: return 0
+        val loader = runCatching { context.hostClassLoader() }.getOrNull() ?: return 0
+        return runCatching {
+            val find = org.luckypray.dexkit.query.FindMethod()
+            val matcher = org.luckypray.dexkit.query.matchers.MethodMatcher()
+            matcher.usingStrings(listOf("MicroMsg.NetSceneSendMsg"))
+            matcher.name("doScene")
+            find.matcher(matcher)
+            var count = 0
+            dexKit.findMethod(find)
+                .asSequence()
+                .mapNotNull { data -> runCatching { data.getMethodInstance(loader) }.getOrNull() }
+                .filter { it.parameterCount in 1..3 }
+                .forEach { method ->
+                    runCatching {
+                        HookRegistry.get().hook(method, object : HookCallback {
+                            override fun before(param: HookParam) {
+                                log("发送组包 at=${android.os.SystemClock.elapsedRealtime()} " +
+                                    "cls=${method.declaringClass?.simpleName}")
+                            }
+                        })
+                        count++
+                    }
+                }
+            log("发送探针已装载 hooks=$count")
+            count
+        }.getOrElse {
+            logError("发送探针装载失败", it)
+            0
+        }
     }
 
     private fun locateInsertMessage(dexKit: DexKitBridge, loader: ClassLoader): Method? {
