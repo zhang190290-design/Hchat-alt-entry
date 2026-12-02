@@ -362,6 +362,7 @@ import h.Hchat.hooks.items.moments.MomentsAutoLikeSettings
 import h.Hchat.hooks.items.moments.MomentsAutoForwardFeature
 import h.Hchat.hooks.items.moments.MomentsAutoForwardSettings
 import h.Hchat.hooks.items.moments.MomentsAutoRefreshFeature
+import h.Hchat.hooks.items.moments.MomentsPushRefreshFeature
 import h.Hchat.hooks.items.moments.MomentsAutoRefreshSettings
 import h.Hchat.hooks.items.moments.MomentsBottomDetailFeature
 import h.Hchat.hooks.items.moments.MomentsBottomDetailSettings
@@ -3181,6 +3182,7 @@ internal fun practicalFeatureGroups(
                 MomentsAutoCommentFeature.ID,
                 MomentsAutoForwardFeature.ID,
                 MomentsAutoRefreshFeature.ID,
+                MomentsPushRefreshFeature.ID,
                 MomentsContactFilterFeature.ID,
                 MomentsKeywordBlockFeature.ID,
                 MomentsBottomDetailFeature.ID,
@@ -3939,6 +3941,7 @@ internal fun featureSubSearchTerms(featureId: String): List<String> {
         MomentsAutoCommentFeature.ID -> listOf("朋友圈自动评论", "自动评论", "评论内容", "时间变量", "评论时间", "时间格式", "评论自己的朋友圈", "评论白名单", "评论黑名单", "同一人每天评论数量", "每日评论上限", "评论延迟", "随机延迟", "发布时间限制", "关键词过滤", "评论日志", "链接朋友圈", "音乐朋友圈", "卡片朋友圈", "未知类型朋友圈")
         MomentsAutoForwardFeature.ID -> listOf("朋友圈自动转发", "静默转发", "指定好友", "每日上限", "包含关键词", "排除关键词", "替换关键词", "替换规则", "文案替换", "文案模板", "链接朋友圈", "音乐朋友圈", "卡片朋友圈", "未知类型朋友圈")
         MomentsAutoRefreshFeature.ID -> listOf("朋友圈自动刷新", "后台刷新", "原生刷新", "刷新间隔", "刷新时段")
+        MomentsPushRefreshFeature.ID -> listOf("朋友圈推送即拉取", "秒删", "推送拉取", "熄屏刷新")
         MomentsContactFilterFeature.ID -> listOf("朋友圈过滤", "好友过滤", "过滤好友", "只看好友", "朋友圈白名单", "朋友圈黑名单", "好友标签", "聊天分组")
         MomentsKeywordBlockFeature.ID -> listOf("朋友圈关键词屏蔽", "朋友圈屏蔽", "关键词过滤", "隐藏朋友圈")
         MomentsBottomDetailFeature.ID -> listOf("朋友圈底部详情", "朋友圈时间", "底部时间", "自定义时间", "时间格式", "可见范围")
@@ -4796,6 +4799,16 @@ internal fun FeatureSettingsPage(
         MomentsAutoCommentFeature.ID -> MomentsAutoCommentPage(context, provider, onBack)
         MomentsAutoForwardFeature.ID -> MomentsAutoForwardMiuixPage(context, provider, onBack)
         MomentsAutoRefreshFeature.ID -> MomentsAutoRefreshMiuixPage(context, provider, onBack)
+        MomentsPushRefreshFeature.ID -> HchatExtraToggleMiuixPage(
+            context = context,
+            provider = provider,
+            key = MomentsPushRefreshFeature.KEY_ENABLE,
+            defaultValue = MomentsPushRefreshFeature.DEFAULT_ENABLE,
+            summary = "收到朋友圈同步推送时立刻拉取一次详情，熄屏后也能抓住别人发完秒删的动态；两次拉取最小间隔 30 秒。",
+            onBack = onBack,
+            useFeaturePrefs = true
+        )
+
         MomentsContactFilterFeature.ID -> MomentsContactFilterMiuixPage(context, provider, onBack)
         MomentsKeywordBlockFeature.ID -> MomentsKeywordBlockMiuixPage(context, provider, onBack)
         MomentsBottomDetailFeature.ID -> MomentsBottomDetailMiuixPage(context, provider, onBack)

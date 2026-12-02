@@ -61,6 +61,7 @@ import h.Hchat.hooks.items.moments.MomentsAutoLikeFeature
 import h.Hchat.hooks.items.moments.MomentsAutoCommentFeature
 import h.Hchat.hooks.items.moments.MomentsAutoForwardFeature
 import h.Hchat.hooks.items.moments.MomentsAutoRefreshFeature
+import h.Hchat.hooks.items.moments.MomentsPushRefreshFeature
 import h.Hchat.hooks.items.moments.MomentsBottomDetailFeature
 import h.Hchat.hooks.items.moments.MomentsContactFilterFeature
 import h.Hchat.hooks.items.moments.MomentsKeywordBlockFeature
@@ -184,6 +185,7 @@ object FeatureRegistry {
             .register(MomentsAutoCommentFeature())
             .register(MomentsAutoForwardFeature())
             .register(MomentsAutoRefreshFeature())
+            .register(MomentsPushRefreshFeature())
             .register(MomentsKeywordBlockFeature())
             .register(MomentsContactFilterFeature())
             .register(MomentsBottomDetailFeature())
