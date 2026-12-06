@@ -178,23 +178,17 @@ class HalfScreenAlbumFeature : BaseFeature() {
             point.y
         }
 
-    /**
-     * 圆角改为「背景 drawable 画圆角」，不再用 clipToOutline。
-     * clipToOutline 挂在 DecorView 上会让整窗每帧做一次离屏裁剪，滚动缩略图时明显掉帧。
-     */
+    /** 圆角：用 DecorView 的 outline 裁剪（原有方案）。 */
     private fun applyRoundedTopCorners(activity: Activity) {
         val decor = activity.window?.decorView ?: return
         val radius = CORNER_RADIUS_DP * activity.resources.displayMetrics.density
-        val night = (activity.resources.configuration.uiMode and
-            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
-        val color = if (night) 0xFF191919.toInt() else 0xFFFFFFFF.toInt()
-        decor.background = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-            setColor(color)
+        decor.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                // 底边故意画到屏幕外，只让上面两角生效
+                outline.setRoundRect(0, 0, view.width, view.height + radius.toInt(), radius)
+            }
         }
-        // 兜底：确保之前的版本没有残留裁剪
-        decor.clipToOutline = false
+        decor.clipToOutline = true
     }
 
     /** 预览页会 post 一个 setFlags(FLAG_FULLSCREEN)，清一次即可，不做逐帧修正。 */
