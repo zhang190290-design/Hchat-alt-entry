@@ -84,10 +84,8 @@ class HalfScreenAlbumFeature : BaseFeature() {
                         val activity = param.thisObject as? Activity ?: return
                         if (!shouldApply(activity)) return
                         applyDecorChrome(activity)
-                        // translucent 与首帧错开，别和大图加载抢主线程
-                        activity.window?.decorView?.post {
-                            runCatching { keepTranslucent(activity) }
-                        }
+                        // 必须立即执行：延后一帧会让首帧窗口不透明，圆角外露出黑色而不是聊天界面
+                        runCatching { keepTranslucent(activity) }
                         log("已改造 ${activity.javaClass.simpleName} 高度=$heightPercent%（尺寸前置）")
                     }
                 })
