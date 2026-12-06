@@ -4,6 +4,7 @@ import h.Hchat.hooks.api.core.WechatApiFeature
 import h.Hchat.hooks.items.audiotransform.AudioTransformFeature
 import h.Hchat.hooks.items.antisecure.AntiSecureMessageFeature
 import h.Hchat.hooks.items.halfscreenalbum.HalfScreenAlbumFeature
+import h.Hchat.hooks.items.halfscreenalbum.RecentPhotoHiderFeature
 import h.Hchat.hooks.items.readreceipt.AntiReadReceiptTrackerFeature
 import h.Hchat.hooks.items.readreceipt.ReadReceiptFeature
 import h.Hchat.hooks.items.hiddenatall.HiddenAtAllFeature
@@ -128,6 +129,7 @@ object FeatureRegistry {
             .register(AntiSecureMessageFeature())
             .register(HiddenAtAllFeature())
             .register(HalfScreenAlbumFeature())
+            .register(RecentPhotoHiderFeature())
             .register(ReadReceiptFeature())
             .register(AntiReadReceiptTrackerFeature())
             .register(MultiRecallFeature())
