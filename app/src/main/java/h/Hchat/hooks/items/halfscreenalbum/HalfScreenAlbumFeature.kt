@@ -53,6 +53,11 @@ class HalfScreenAlbumFeature : BaseFeature() {
 
     private val modifiedActivities = java.util.WeakHashMap<Activity, Boolean>()
 
+    /** 相册自己的进入/关闭动画（从它调用 overridePendingTransition 时抓下来）。 */
+    @Volatile private var slideInTransition: Pair<Int, Int>? = null
+    @Volatile private var slideOutTransition: Pair<Int, Int>? = null
+    @Volatile private var transitionCaptureHook: java.lang.reflect.Method? = null
+
     private fun scheduleInstall(context: FeatureContext) {
         DexInstallScheduler.schedule(ID, name()) { installHooks(context) }
     }
@@ -77,6 +82,8 @@ class HalfScreenAlbumFeature : BaseFeature() {
                         if (!shouldApply(activity)) return
                         // 底部对齐的卡片碰不到状态栏，微信那层 padding 会变成死白，趁 super.onCreate 之前关掉
                         optOutStatusBarPadding(activity)
+                        // 相册会在显示时调 overridePendingTransition，先截住它自己的动画
+                        if (activity.javaClass.name == ALBUM_PREVIEW_UI) installTransitionCapture(activity)
                         // 尺寸放在 super.onCreate 之前，让微信第一次布局就是半屏，避免二次重排
                         applyWindowGeometry(activity)
                     }
@@ -87,7 +94,11 @@ class HalfScreenAlbumFeature : BaseFeature() {
                         applyDecorChrome(activity)
                         // 必须立即执行：延后一帧会让首帧窗口不透明，圆角外露出黑色而不是聊天界面
                         runCatching { keepTranslucent(activity) }
-                        log("已改造 ${activity.javaClass.simpleName} 高度=$heightPercent%（尺寸前置）")
+                        if (activity.javaClass.name in PUSHED_SHEETS) {
+                            applySlideInTransition(activity)
+                            applySlideOutTransition(activity)
+                        }
+                        log("已改造 ${activity.javaClass.simpleName} 高度=$heightPercent%")
                     }
                 })
                 hooked++
@@ -95,6 +106,8 @@ class HalfScreenAlbumFeature : BaseFeature() {
         }
 
         hooked += hookOrientation(loader)
+        hooked += hookCloseTransitionCapture(loader)
+        hooked += hookTrampolineRedirect(loader)
         heightPercent = readHeightPercent(context)
         installed = hooked > 0
         log("装载结果 hooks=$hooked")
@@ -124,6 +137,111 @@ class HalfScreenAlbumFeature : BaseFeature() {
             })
             1
         }.getOrElse { logError("hook setRequestedOrientation 失败", it); 0 }
+    }
+
+    // ================= 转场动画（照 WeKit） =================
+
+    /** 相册打开时自己会调 overridePendingTransition，把这对动画记下来给后续页面复用。 */
+    private fun installTransitionCapture(picker: Activity) {
+        if (slideInTransition != null || transitionCaptureHook != null) return
+        runCatching {
+            val method = KavaReflector.findMethod(
+                Activity::class.java,
+                "overridePendingTransition",
+                Int::class.javaPrimitiveType!!,
+                Int::class.javaPrimitiveType!!
+            ) ?: return
+            HookRegistry.get().hook(method, object : HookCallback {
+                override fun before(param: HookParam) {
+                    if (param.thisObject !== picker) return
+                    val args = param.args ?: return
+                    val enter = (args.getOrNull(0) as? Int) ?: return
+                    val exit = (args.getOrNull(1) as? Int) ?: return
+                    if (enter == 0 && exit == 0) return
+                    slideInTransition = enter to exit
+                    log("捕获相册进入动画 enter=$enter exit=$exit")
+                }
+            })
+            transitionCaptureHook = method
+        }.onFailure { logError("捕获相册动画失败", it) }
+    }
+
+    /** 预览页/智能相册套用相册的进入动画，避免默认缩放淡入显得突兀。 */
+    private fun applySlideInTransition(activity: Activity) {
+        val (enter, exit) = slideInTransition ?: return
+        runCatching { activity.overridePendingTransition(enter, exit) }
+    }
+
+    /** 把相册的关闭动画写进 intent，微信自己的 finish 会读这两个 extra。 */
+    private fun applySlideOutTransition(activity: Activity) {
+        val (enter, exit) = slideOutTransition ?: return
+        runCatching {
+            activity.intent?.putExtra(EXTRA_ENTER_ANIMATION, enter)
+            activity.intent?.putExtra(EXTRA_EXIT_ANIMATION, exit)
+        }
+    }
+
+    /** 相册 finish 前会把关闭动画写进自己的 intent，读回来备用。 */
+    private fun hookCloseTransitionCapture(loader: ClassLoader): Int {
+        val clazz = KavaReflector.loadClass(ALBUM_PREVIEW_UI, loader) ?: return 0
+        val finish = KavaReflector.findDeclaredMethod(clazz, "finish") ?: return 0
+        return runCatching {
+            HookRegistry.get().hook(finish, object : HookCallback {
+                override fun after(param: HookParam) {
+                    val activity = param.thisObject as? Activity ?: return
+                    if (!shouldApply(activity)) return
+                    val intent = activity.intent ?: return
+                    val enter = intent.getIntExtra(EXTRA_ENTER_ANIMATION, -1)
+                    if (enter == -1) return
+                    slideOutTransition = enter to intent.getIntExtra(EXTRA_EXIT_ANIMATION, -1)
+                }
+            })
+            1
+        }.getOrElse { logError("捕获关闭动画失败", it); 0 }
+    }
+
+    /**
+     * 跳板页首帧转发（照 WeKit 的关键修复）。
+     *
+     * GalleryEntryUI 是个透明空壳，拿到 startActivityForResult 就立刻转发给相册。
+     * 但它自己一帧都没画过，系统会等它首帧而卡住转场 —— 表现就是点开相册时明显延迟。
+     * 这里先拦下，等它 preDraw 之后再转发，跳板就算"画过"了，转场不再等。
+     */
+    private fun hookTrampolineRedirect(loader: ClassLoader): Int {
+        val clazz = KavaReflector.loadClass(GALLERY_ENTRY_UI, loader) ?: return 0
+        val method = KavaReflector.findDeclaredMethod(
+            clazz,
+            "startActivityForResult",
+            android.content.Intent::class.java,
+            Int::class.javaPrimitiveType!!
+        ) ?: return 0
+        return runCatching {
+            HookRegistry.get().hook(method, object : HookCallback {
+                override fun before(param: HookParam) {
+                    val entry = param.thisObject as? Activity ?: return
+                    val args = param.args ?: return
+                    val intent = args.getOrNull(0) as? android.content.Intent ?: return
+                    val requestCode = (args.getOrNull(1) as? Int) ?: return
+                    val target = intent.component?.className ?: return
+                    if (target !in SHEET_ACTIVITIES) return
+                    if (intent.getIntExtra(EXTRA_QUERY_SOURCE_TYPE, -1) !in CHAT_QUERY_SOURCE_TYPES) return
+                    val decor = entry.window?.decorView ?: return
+                    if (decor.isLaidOut) return
+                    // 拦下本次转发，等跳板首帧提交后再放行
+                    param.result = null
+                    decor.viewTreeObserver.addOnPreDrawListener(
+                        object : android.view.ViewTreeObserver.OnPreDrawListener {
+                            override fun onPreDraw(): Boolean {
+                                decor.viewTreeObserver.removeOnPreDrawListener(this)
+                                decor.post { runCatching { entry.startActivityForResult(intent, requestCode) } }
+                                return true
+                            }
+                        }
+                    )
+                }
+            })
+            1
+        }.getOrElse { logError("跳板首帧转发 hook 失败", it); 0 }
     }
 
     // ================= 生效条件 =================
@@ -297,7 +415,10 @@ class HalfScreenAlbumFeature : BaseFeature() {
         private const val ALBUM_PREVIEW_UI = "com.tencent.mm.plugin.gallery.ui.AlbumPreviewUI"
         private const val IMAGE_PREVIEW_UI = "com.tencent.mm.plugin.gallery.ui.ImagePreviewUI"
         private const val SMART_GALLERY_UI = "com.tencent.mm.plugin.gallery.ui.SmartGalleryUI"
+        private const val GALLERY_ENTRY_UI = "com.tencent.mm.plugin.gallery.ui.GalleryEntryUI"
         private const val MM_FRAGMENT_ACTIVITY = "com.tencent.mm.ui.MMFragmentActivity"
+        private const val EXTRA_ENTER_ANIMATION = "MMActivity.OverrideEnterAnimation"
+        private const val EXTRA_EXIT_ANIMATION = "MMActivity.OverrideExitAnimation"
         private const val EXTRA_QUERY_SOURCE_TYPE = "query_source_type"
 
         private val SHEET_ACTIVITIES = setOf(ALBUM_PREVIEW_UI, IMAGE_PREVIEW_UI, SMART_GALLERY_UI)
