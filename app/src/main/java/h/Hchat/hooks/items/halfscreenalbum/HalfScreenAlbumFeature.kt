@@ -50,6 +50,8 @@ class HalfScreenAlbumFeature : BaseFeature() {
         subscribe(Events.DexReady::class.java) { scheduleInstall(context) }
     }
 
+    private val modifiedActivities = java.util.WeakHashMap<Activity, Boolean>()
+
     private fun scheduleInstall(context: FeatureContext) {
         DexInstallScheduler.schedule(ID, name()) { installHooks(context) }
     }
@@ -133,6 +135,8 @@ class HalfScreenAlbumFeature : BaseFeature() {
     // ================= 窗口改造 =================
 
     private fun applySheetWindow(activity: Activity) {
+        if (modifiedActivities[activity] == true) return
+        modifiedActivities[activity] = true
         val window = activity.window ?: return
         val heightPx = (displayHeightPx(activity) * heightPercent / 100).coerceAtLeast(1)
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
@@ -158,16 +162,23 @@ class HalfScreenAlbumFeature : BaseFeature() {
             point.y
         }
 
+    /**
+     * 圆角改为「背景 drawable 画圆角」，不再用 clipToOutline。
+     * clipToOutline 挂在 DecorView 上会让整窗每帧做一次离屏裁剪，滚动缩略图时明显掉帧。
+     */
     private fun applyRoundedTopCorners(activity: Activity) {
         val decor = activity.window?.decorView ?: return
         val radius = CORNER_RADIUS_DP * activity.resources.displayMetrics.density
-        decor.outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) {
-                // 底边故意画到屏幕外，只让上面两角生效
-                outline.setRoundRect(0, 0, view.width, view.height + radius.toInt(), radius)
-            }
+        val night = (activity.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val color = if (night) 0xFF191919.toInt() else 0xFFFFFFFF.toInt()
+        decor.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+            setColor(color)
         }
-        decor.clipToOutline = true
+        // 兜底：确保之前的版本没有残留裁剪
+        decor.clipToOutline = false
     }
 
     /** 预览页会 post 一个 setFlags(FLAG_FULLSCREEN)，清一次即可，不做逐帧修正。 */
