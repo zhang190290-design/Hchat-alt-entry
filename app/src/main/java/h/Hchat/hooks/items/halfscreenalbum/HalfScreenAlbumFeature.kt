@@ -76,14 +76,19 @@ class HalfScreenAlbumFeature : BaseFeature() {
                         if (!shouldApply(activity)) return
                         // 底部对齐的卡片碰不到状态栏，微信那层 padding 会变成死白，趁 super.onCreate 之前关掉
                         optOutStatusBarPadding(activity)
+                        // 尺寸放在 super.onCreate 之前，让微信第一次布局就是半屏，避免二次重排
+                        applyWindowGeometry(activity)
                     }
 
                     override fun after(param: HookParam) {
                         val activity = param.thisObject as? Activity ?: return
                         if (!shouldApply(activity)) return
-                        applySheetWindow(activity)
-                        keepTranslucent(activity)
-                        log("已改造 ${activity.javaClass.simpleName} 高度=$heightPercent%")
+                        applyDecorChrome(activity)
+                        // translucent 与首帧错开，别和大图加载抢主线程
+                        activity.window?.decorView?.post {
+                            runCatching { keepTranslucent(activity) }
+                        }
+                        log("已改造 ${activity.javaClass.simpleName} 高度=$heightPercent%（尺寸前置）")
                     }
                 })
                 hooked++
@@ -134,18 +139,29 @@ class HalfScreenAlbumFeature : BaseFeature() {
 
     // ================= 窗口改造 =================
 
-    private fun applySheetWindow(activity: Activity) {
-        if (modifiedActivities[activity] == true) return
-        modifiedActivities[activity] = true
+    /**
+     * 窗口几何（尺寸/对齐/变暗）。
+     * 必须在 super.onCreate 之前设置：微信会按当时的高度做第一次布局，
+     * 之后再改尺寸等于强行二次测量布局，预览页加载大图时就会明显卡顿。
+     */
+    private fun applyWindowGeometry(activity: Activity) {
         val window = activity.window ?: return
         val heightPx = (displayHeightPx(activity) * heightPercent / 100).coerceAtLeast(1)
-        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        window.attributes = window.attributes.apply {
-            gravity = Gravity.BOTTOM
-            width = WindowManager.LayoutParams.MATCH_PARENT
-            height = heightPx
-            dimAmount = DIM_AMOUNT
+        runCatching {
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            val attrs = window.attributes
+            attrs.gravity = Gravity.BOTTOM
+            attrs.width = WindowManager.LayoutParams.MATCH_PARENT
+            attrs.height = heightPx
+            attrs.dimAmount = DIM_AMOUNT
+            window.attributes = attrs
         }
+    }
+
+    /** 装饰层（圆角背景、触摸外部关闭、清全屏标志），布局之后再执行，不影响尺寸。 */
+    private fun applyDecorChrome(activity: Activity) {
+        if (modifiedActivities[activity] == true) return
+        modifiedActivities[activity] = true
         // 点上方露出的聊天区直接关闭相册
         runCatching { activity.setFinishOnTouchOutside(true) }
         applyRoundedTopCorners(activity)
