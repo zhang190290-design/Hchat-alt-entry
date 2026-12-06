@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import h.Hchat.event.Events
@@ -163,7 +164,7 @@ class HalfScreenAlbumFeature : BaseFeature() {
         // 点上方露出的聊天区直接关闭相册
         runCatching { activity.setFinishOnTouchOutside(true) }
         applyRoundedTopCorners(activity)
-        clearFullscreenFlag(activity)
+        keepSheetChromeCorrected(activity)
     }
 
     private fun displayHeightPx(activity: Activity): Int =
@@ -189,11 +190,45 @@ class HalfScreenAlbumFeature : BaseFeature() {
         decor.clipToOutline = true
     }
 
-    /** 预览页会 post 一个 setFlags(FLAG_FULLSCREEN)，清一次即可，不做逐帧修正。 */
-    private fun clearFullscreenFlag(activity: Activity) {
-        val window = activity.window ?: return
-        val flag = WindowManager.LayoutParams.FLAG_FULLSCREEN
-        if (window.attributes.flags and flag != 0) runCatching { window.clearFlags(flag) }
+    private val chromeCorrected = java.util.WeakHashMap<Activity, Boolean>()
+
+    /**
+     * 逐帧修正窗口状态（照 WeKit 的做法）。
+     *
+     * 微信在 onCreate 之后还会延迟 ~256ms 才 post setFlags(FLAG_FULLSCREEN)，
+     * 只清一次等于清了空气，之后窗口属性变化又会触发一次重新布局 —— 这就是预览页的延迟来源。
+     * 改成监听 global layout：微信每设一次就清一次，属性稳定下来就不会再重排。
+     */
+    private fun keepSheetChromeCorrected(activity: Activity) {
+        if (chromeCorrected[activity] == true) return
+        val decor = activity.window?.decorView ?: return
+        chromeCorrected[activity] = true
+
+        // 微信在 Activity 继承链上挂的包裹容器，会按 insets 反复补状态栏 padding
+        val wrappingFrame = runCatching {
+            KavaReflector.readField(
+                KavaReflector.findFieldRecursive(activity.javaClass, "mWrappingFrame"),
+                activity
+            ) as? ViewGroup
+        }.getOrNull()
+
+        decor.viewTreeObserver.addOnGlobalLayoutListener {
+            runCatching {
+                if (wrappingFrame != null && wrappingFrame.paddingTop != 0) {
+                    wrappingFrame.setPadding(
+                        wrappingFrame.paddingLeft,
+                        0,
+                        wrappingFrame.paddingRight,
+                        wrappingFrame.paddingBottom
+                    )
+                }
+                val window = activity.window ?: return@runCatching
+                val fullscreen = WindowManager.LayoutParams.FLAG_FULLSCREEN
+                if (window.attributes.flags and fullscreen != 0) {
+                    window.clearFlags(fullscreen)
+                }
+            }
+        }
     }
 
     // ================= translucent =================
