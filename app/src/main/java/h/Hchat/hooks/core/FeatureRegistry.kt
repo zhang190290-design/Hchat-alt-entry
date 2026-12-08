@@ -6,7 +6,7 @@ import h.Hchat.hooks.items.antisecure.AntiSecureMessageFeature
 import h.Hchat.hooks.items.halfscreenalbum.HalfScreenAlbumFeature
 import h.Hchat.hooks.items.halfscreenalbum.RecentPhotoHiderFeature
 import h.Hchat.hooks.items.readreceipt.AntiReadReceiptTrackerFeature
-import h.Hchat.hooks.items.readreceipt.ReadReceiptFeature
+import h.Hchat.hooks.items.readtrack.ReadTrackFeature
 import h.Hchat.hooks.items.hiddenatall.HiddenAtAllFeature
 import h.Hchat.hooks.items.specialmessage.SpecialMessageFeature
 import h.Hchat.hooks.items.antirecall.AntiRecallFeature
@@ -130,7 +130,7 @@ object FeatureRegistry {
             .register(HiddenAtAllFeature())
             .register(HalfScreenAlbumFeature())
             .register(RecentPhotoHiderFeature())
-            .register(ReadReceiptFeature())
+            .register(ReadTrackFeature())
             .register(AntiReadReceiptTrackerFeature())
             .register(MultiRecallFeature())
             .register(DisableHotUpdateFeature())

@@ -50,6 +50,7 @@ import h.Hchat.hooks.items.antisecure.AntiSecureMessageFeature
 import h.Hchat.hooks.items.halfscreenalbum.HalfScreenAlbumFeature
 import h.Hchat.hooks.items.readreceipt.AntiReadReceiptTrackerFeature
 import h.Hchat.hooks.items.readreceipt.ReadReceiptFeature
+import h.Hchat.hooks.items.readtrack.ReadTrackFeature
 import h.Hchat.hooks.items.hiddenatall.HiddenAtAllFeature
 import h.Hchat.hooks.items.specialmessage.SpecialMessageFeature
 import h.Hchat.hooks.items.script.market.PluginMarketClient
@@ -3141,6 +3142,7 @@ internal fun practicalFeatureGroups(
                 CallRingtoneBlockFeature.ID,
                 HalfScreenAlbumFeature.ID,
                 ReadReceiptFeature.ID,
+                ReadTrackFeature.ID,
                 AntiReadReceiptTrackerFeature.ID
             )
         ),
@@ -4711,6 +4713,15 @@ internal fun FeatureSettingsPage(
         QuoteDeleteClearFeature.ID -> QuoteDeleteClearMiuixPage(context, provider, onBack)
         EmojiSaveFeature.ID -> EmojiSaveMiuixPage(context, provider, onBack)
         ReadReceiptFeature.ID -> ReadReceiptMiuixPage(context, provider, onBack)
+        ReadTrackFeature.ID -> HchatExtraToggleMiuixPage(
+            context = context,
+            provider = provider,
+            key = ReadTrackFeature.KEY_ENABLE,
+            defaultValue = ReadTrackFeature.DEFAULT_ENABLE,
+            summary = "群聊输入 #已读 后发一条消息：消息会变成带打点图的引用卡片，对方查看后本机显示已读人数",
+            onBack = onBack,
+            useFeaturePrefs = true
+        )
         AntiReadReceiptTrackerFeature.ID -> HchatExtraToggleMiuixPage(
             context = context,
             provider = provider,
