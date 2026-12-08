@@ -12763,10 +12763,7 @@ internal fun AntiRecallMiuixPage(
                         summary = "被撤回消息旁的标记长什么样",
                         options = listOf(
                             PopupChoice("文字「已撤回」", AntiRecallSettings.BADGE_TEXT),
-                            PopupChoice("垃圾桶图标", AntiRecallSettings.BADGE_TRASH),
-                            PopupChoice("感叹号图标", AntiRecallSettings.BADGE_ALERT),
-                            PopupChoice("撤回箭头图标", AntiRecallSettings.BADGE_ARROW),
-                            PopupChoice("禁止图标", AntiRecallSettings.BADGE_BAN)
+                            PopupChoice("垃圾桶图标", AntiRecallSettings.BADGE_TRASH)
                         ),
                         currentValue = badgeStyle,
                         onValueChanged = {

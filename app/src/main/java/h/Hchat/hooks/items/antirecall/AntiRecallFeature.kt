@@ -1,6 +1,8 @@
 package h.Hchat.hooks.items.antirecall
 
 import android.content.ContentValues
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -319,51 +321,37 @@ class AntiRecallFeature : BaseFeature() {
         }
     }.getOrNull() ?: AntiRecallSettings.DEFAULT_BADGE_STYLE
 
-    /** 标记内容：文字或图标字形。 */
-    private fun badgeGlyph(style: String): String = when (style) {
-        AntiRecallSettings.BADGE_TRASH -> "🗑"
-        AntiRecallSettings.BADGE_ALERT -> "!"
-        AntiRecallSettings.BADGE_ARROW -> "↺"
-        AntiRecallSettings.BADGE_BAN -> "⊘"
-        else -> "已撤回"
-    }
-
-    /** 标记配色：图标态按类型区分，文字态保持原来的白字黑底。 */
-    private fun badgeColor(style: String): Int = when (style) {
-        AntiRecallSettings.BADGE_TRASH -> 0xFFFF8A80.toInt()
-        AntiRecallSettings.BADGE_ALERT -> 0xFFFFD54F.toInt()
-        AntiRecallSettings.BADGE_ARROW -> 0xFF80D8FF.toInt()
-        AntiRecallSettings.BADGE_BAN -> 0xFFFF8A80.toInt()
-        else -> Color.WHITE
-    }
-
-    private fun badgeBackground(style: String): Int = when (style) {
-        AntiRecallSettings.BADGE_TRASH -> 0xCC4A1A1A.toInt()
-        AntiRecallSettings.BADGE_ALERT -> 0xCC3A2E10.toInt()
-        AntiRecallSettings.BADGE_ARROW -> 0xCC102A38.toInt()
-        AntiRecallSettings.BADGE_BAN -> 0xCC4A1A1A.toInt()
-        else -> 0x99000000.toInt()
-    }
-
     private fun attachRecallBadge(row: View, content: View, selfSent: Boolean) {
         val context = row.context
         val style = badgeStyleKey()
-        val badge = TextView(context).apply {
-            text = badgeGlyph(style)
-            textSize = if (style == AntiRecallSettings.BADGE_TEXT) 10f else 13f
-            setTextColor(badgeColor(style))
-            includeFontPadding = false
-            setPadding(dp(5f), dp(2f), dp(5f), dp(2f))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(9f).toFloat()
-                setColor(badgeBackground(style))
+        val badge: View = if (style == AntiRecallSettings.BADGE_TRASH) {
+            // 垃圾桶：不画背景，只留淡红色描边图标
+            TrashBadgeView(context).apply {
+                layoutParams = android.view.ViewGroup.LayoutParams(dp(14f), dp(16f))
+                measure(
+                    View.MeasureSpec.makeMeasureSpec(dp(14f), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(dp(16f), View.MeasureSpec.EXACTLY)
+                )
+                layout(0, 0, dp(14f), dp(16f))
+            }
+        } else {
+            TextView(context).apply {
+                text = "已撤回"
+                textSize = 10f
+                setTextColor(Color.WHITE)
+                includeFontPadding = false
+                setPadding(dp(5f), dp(2f), dp(5f), dp(2f))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8f).toFloat()
+                    setColor(0x99000000.toInt())
+                }
+                measure(
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                )
+                layout(0, 0, measuredWidth, measuredHeight)
             }
         }
-        badge.measure(
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        badge.layout(0, 0, badge.measuredWidth, badge.measuredHeight)
         (row.overlay as? android.view.ViewGroupOverlay)?.add(badge)
         val preDraw = ViewTreeObserver.OnPreDrawListener {
             positionRecallBadge(row, content, badge, selfSent)
@@ -373,7 +361,39 @@ class AntiRecallFeature : BaseFeature() {
         styledRows[row] = StyledRow(content, badge, preDraw)
     }
 
-    private fun positionRecallBadge(row: View, content: View, badge: TextView, selfSent: Boolean) {
+    /** 淡红描边垃圾桶，无背景。尺寸由 layoutParams 决定。 */
+    private class TrashBadgeView(context: android.content.Context) : View(context) {
+        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFE57373.toInt()
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val path = android.graphics.Path()
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            stroke.strokeWidth = (w * 0.1f).coerceAtLeast(1.2f)
+            // 盖沿
+            canvas.drawLine(w * 0.14f, h * 0.26f, w * 0.86f, h * 0.26f, stroke)
+            // 提手
+            canvas.drawLine(w * 0.38f, h * 0.14f, w * 0.62f, h * 0.14f, stroke)
+            // 桶身
+            path.reset()
+            path.moveTo(w * 0.24f, h * 0.34f)
+            path.lineTo(w * 0.31f, h * 0.88f)
+            path.lineTo(w * 0.69f, h * 0.88f)
+            path.lineTo(w * 0.76f, h * 0.34f)
+            canvas.drawPath(path, stroke)
+            // 两条竖纹
+            canvas.drawLine(w * 0.42f, h * 0.46f, w * 0.43f, h * 0.76f, stroke)
+            canvas.drawLine(w * 0.58f, h * 0.46f, w * 0.57f, h * 0.76f, stroke)
+        }
+    }
+
+    private fun positionRecallBadge(row: View, content: View, badge: View, selfSent: Boolean) {
         if (!row.isAttachedToWindow || row.width <= 0) return
         val rowLocation = IntArray(2)
         val contentLocation = IntArray(2)
@@ -1405,7 +1425,7 @@ class AntiRecallFeature : BaseFeature() {
 
     private data class StyledRow(
         val content: View,
-        val badge: TextView,
+        val badge: View,
         val preDraw: ViewTreeObserver.OnPreDrawListener
     )
 

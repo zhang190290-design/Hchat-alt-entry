@@ -16,9 +16,6 @@ object AntiRecallSettings {
     const val DEFAULT_SHOW_NOTICE = true
     const val BADGE_TEXT = "text"
     const val BADGE_TRASH = "trash"
-    const val BADGE_ALERT = "alert"
-    const val BADGE_ARROW = "arrow"
-    const val BADGE_BAN = "ban"
     const val DEFAULT_BADGE_STYLE = BADGE_TEXT
     const val LEGACY_NOTICE_TEXT = "已阻止一条撤回消息"
     const val DEFAULT_NOTICE_TEXT = "{name}撤回了上一条消息 {content}"
