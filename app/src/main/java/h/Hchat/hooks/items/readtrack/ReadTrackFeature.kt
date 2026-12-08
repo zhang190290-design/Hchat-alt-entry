@@ -39,7 +39,7 @@ class ReadTrackFeature : BaseFeature() {
     @Volatile private var pollScheduled = false
 
     private var bindSubscription: AutoCloseable? = null
-    private var sendSubscription: AutoCloseable? = null
+    private var sendSubscription: ScriptSendButtonHook.Subscription? = null
     private var pollRunnable: Runnable? = null
 
     override fun featureId(): String = ID
@@ -158,7 +158,7 @@ class ReadTrackFeature : BaseFeature() {
     private fun computeId(wxId: String, content: String, createTime: Long): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val bytes = digest.digest("$wxId\u0000$content\u0000$createTime".toByteArray(Charsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }
+        return bytes.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
     }
 
     private fun postRegister(endpoint: String, wxId: String, content: String, createTime: Long): Boolean =
@@ -291,7 +291,7 @@ class ReadTrackFeature : BaseFeature() {
     // ================= 工具 =================
 
     private fun endpoint(): String = runCatching {
-        HchatStorage.preferences(hostContext(), PREFS_NAME)
+        HchatStorage.preferences(requireHostContext(), PREFS_NAME)
             .getString(KEY_ENDPOINT, DEFAULT_ENDPOINT)
             .orEmpty()
             .trim()
@@ -299,12 +299,13 @@ class ReadTrackFeature : BaseFeature() {
     }.getOrDefault(DEFAULT_ENDPOINT)
 
     private fun pollIntervalMs(): Long = runCatching {
-        HchatStorage.preferences(hostContext(), PREFS_NAME)
+        HchatStorage.preferences(requireHostContext(), PREFS_NAME)
             .getInt(KEY_POLL_SECONDS, DEFAULT_POLL_SECONDS)
             .coerceIn(3, 120) * 1000L
     }.getOrDefault(DEFAULT_POLL_SECONDS * 1000L)
 
-    private fun hostContext(): android.content.Context? = runCatching { context()?.hostContext() }.getOrNull()
+    private fun requireHostContext(): android.content.Context =
+        context()?.hostContext() ?: throw IllegalStateException("no host context")
 
     private fun readInt(target: Any, name: String): Int {
         val v = runCatching { h.Hchat.utils.KavaReflector.readField(target, name) }.getOrNull()
@@ -330,6 +331,7 @@ class ReadTrackFeature : BaseFeature() {
 
     companion object {
         const val ID = "read_track"
+        const val PREFS_NAME = "Hchat_read_track_config"
         const val KEY_ENABLE = "read_track_enable"
         const val KEY_ENDPOINT = "read_track_endpoint"
         const val KEY_POLL_SECONDS = "read_track_poll_seconds"
