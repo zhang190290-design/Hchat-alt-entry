@@ -311,11 +311,29 @@ class AntiRecallFeature : BaseFeature() {
         return null
     }
 
+    /** 当前设置的标记样式。 */
+    private fun badgeStyleKey(): String = runCatching {
+        context()?.hostContext()?.let { ctx ->
+            HchatStorage.preferences(ctx, AntiRecallSettings.PREFS_NAME)
+                .getString(AntiRecallSettings.KEY_BADGE_STYLE, AntiRecallSettings.DEFAULT_BADGE_STYLE)
+        }
+    }.getOrNull() ?: AntiRecallSettings.DEFAULT_BADGE_STYLE
+
+    /** 文字或图标字形。图标态用符号字符，不依赖资源文件。 */
+    private fun badgeGlyph(style: String): String = when (style) {
+        AntiRecallSettings.BADGE_TRASH -> "🗑"
+        AntiRecallSettings.BADGE_ALERT -> "!"
+        AntiRecallSettings.BADGE_ARROW -> "↺"
+        AntiRecallSettings.BADGE_BAN -> "⊘"
+        else -> "已撤回"
+    }
+
     private fun attachRecallBadge(row: View, content: View, selfSent: Boolean) {
         val context = row.context
+        val style = badgeStyleKey()
         val badge = TextView(context).apply {
-            text = "已撤回"
-            textSize = 10f
+            text = badgeGlyph(style)
+            textSize = if (style == AntiRecallSettings.BADGE_TEXT) 10f else 12f
             setTextColor(Color.WHITE)
             includeFontPadding = false
             setPadding(dp(5f), dp(2f), dp(5f), dp(2f))

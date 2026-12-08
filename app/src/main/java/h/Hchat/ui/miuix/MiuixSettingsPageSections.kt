@@ -12753,6 +12753,26 @@ internal fun AntiRecallMiuixPage(
                         "在原消息气泡旁显示“已撤回”标记",
                         AntiRecallSettings.DEFAULT_SHOW_NOTICE
                     )
+                    InsetDivider()
+                    val badgeStyle = sp.getString(
+                        AntiRecallSettings.KEY_BADGE_STYLE,
+                        AntiRecallSettings.DEFAULT_BADGE_STYLE
+                    ) ?: AntiRecallSettings.DEFAULT_BADGE_STYLE
+                    PopupChoiceRow(
+                        title = "「已撤回」标记样式",
+                        summary = "被撤回消息旁的标记长什么样",
+                        options = listOf(
+                            PopupChoice("文字「已撤回」", AntiRecallSettings.BADGE_TEXT),
+                            PopupChoice("垃圾桶图标", AntiRecallSettings.BADGE_TRASH),
+                            PopupChoice("感叹号图标", AntiRecallSettings.BADGE_ALERT),
+                            PopupChoice("撤回箭头图标", AntiRecallSettings.BADGE_ARROW),
+                            PopupChoice("禁止图标", AntiRecallSettings.BADGE_BAN)
+                        ),
+                        currentValue = badgeStyle,
+                        onValueChanged = {
+                            sp.edit().putString(AntiRecallSettings.KEY_BADGE_STYLE, it).apply()
+                        }
+                    )
                 }
             }
         }
