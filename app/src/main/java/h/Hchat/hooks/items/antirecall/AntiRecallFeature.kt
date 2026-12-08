@@ -319,7 +319,7 @@ class AntiRecallFeature : BaseFeature() {
         }
     }.getOrNull() ?: AntiRecallSettings.DEFAULT_BADGE_STYLE
 
-    /** 文字或图标字形。图标态用符号字符，不依赖资源文件。 */
+    /** 标记内容：文字或图标字形。 */
     private fun badgeGlyph(style: String): String = when (style) {
         AntiRecallSettings.BADGE_TRASH -> "🗑"
         AntiRecallSettings.BADGE_ALERT -> "!"
@@ -328,18 +328,35 @@ class AntiRecallFeature : BaseFeature() {
         else -> "已撤回"
     }
 
+    /** 标记配色：图标态按类型区分，文字态保持原来的白字黑底。 */
+    private fun badgeColor(style: String): Int = when (style) {
+        AntiRecallSettings.BADGE_TRASH -> 0xFFFF8A80.toInt()
+        AntiRecallSettings.BADGE_ALERT -> 0xFFFFD54F.toInt()
+        AntiRecallSettings.BADGE_ARROW -> 0xFF80D8FF.toInt()
+        AntiRecallSettings.BADGE_BAN -> 0xFFFF8A80.toInt()
+        else -> Color.WHITE
+    }
+
+    private fun badgeBackground(style: String): Int = when (style) {
+        AntiRecallSettings.BADGE_TRASH -> 0xCC4A1A1A.toInt()
+        AntiRecallSettings.BADGE_ALERT -> 0xCC3A2E10.toInt()
+        AntiRecallSettings.BADGE_ARROW -> 0xCC102A38.toInt()
+        AntiRecallSettings.BADGE_BAN -> 0xCC4A1A1A.toInt()
+        else -> 0x99000000.toInt()
+    }
+
     private fun attachRecallBadge(row: View, content: View, selfSent: Boolean) {
         val context = row.context
         val style = badgeStyleKey()
         val badge = TextView(context).apply {
             text = badgeGlyph(style)
-            textSize = if (style == AntiRecallSettings.BADGE_TEXT) 10f else 12f
-            setTextColor(Color.WHITE)
+            textSize = if (style == AntiRecallSettings.BADGE_TEXT) 10f else 13f
+            setTextColor(badgeColor(style))
             includeFontPadding = false
             setPadding(dp(5f), dp(2f), dp(5f), dp(2f))
             background = GradientDrawable().apply {
-                cornerRadius = dp(8f).toFloat()
-                setColor(0x99000000.toInt())
+                cornerRadius = dp(9f).toFloat()
+                setColor(badgeBackground(style))
             }
         }
         badge.measure(
