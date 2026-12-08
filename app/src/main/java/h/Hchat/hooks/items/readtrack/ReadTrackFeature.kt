@@ -33,6 +33,8 @@ class ReadTrackFeature : BaseFeature() {
     private val netExecutor = Executors.newFixedThreadPool(3)
     private val counts = ConcurrentHashMap<String, Int>()
     private val trackedIds = ConcurrentHashMap<String, Boolean>()
+    /** 时间栏的原始文本，避免重复叠加「已读 N」。 */
+    private val nativeTexts = java.util.WeakHashMap<TextView, String>()
 
     @Volatile private var pendingTrack = false
     @Volatile private var pendingExpireAt = 0L
@@ -227,9 +229,7 @@ class ReadTrackFeature : BaseFeature() {
     private fun renderCount(root: View, id: String) {
         val timeView = findTimeView(root) ?: return
         val count = counts[id] ?: 0
-        val base = timeView.getTag(TAG_NATIVE_TEXT) as? String ?: timeView.text.toString().also {
-            timeView.setTag(TAG_NATIVE_TEXT, it)
-        }
+        val base = nativeTexts.getOrPut(timeView) { timeView.text.toString() }
         timeView.text = "$base  已读 $count"
     }
 
@@ -341,7 +341,6 @@ class ReadTrackFeature : BaseFeature() {
         const val COMMAND = "#已读"
         private const val PENDING_TTL_MS = 60_000L
         private const val TAG = "[Hchat:ReadTrack]"
-        private const val TAG_NATIVE_TEXT = "hchat_rr_native_text"
 
         private val PIXEL_PATTERN: Pattern =
             Pattern.compile("pixel\\?wxId=[^&\"<>]*&(?:amp;)?id=([0-9a-fA-F]{64})")
