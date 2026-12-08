@@ -1,5 +1,6 @@
 package h.Hchat.hooks.items.hiddenatall
 
+import android.app.Activity
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
@@ -12,6 +13,7 @@ import h.Hchat.hooks.core.HookCallback
 import h.Hchat.hooks.core.HookParam
 import h.Hchat.hooks.core.HookRegistry
 import h.Hchat.hooks.items.script.ScriptSendButtonHook
+import h.Hchat.ui.miuix.VoiceForwardMiuixDialog
 import h.Hchat.utils.HLog
 import h.Hchat.utils.KavaReflector
 import org.luckypray.dexkit.DexKitBridge
@@ -90,11 +92,72 @@ class HiddenAtAllFeature : BaseFeature() {
             logError("群成员为空 talker=$talker", null)
             return true
         }
-        pending = PendingAt(talker, wxids.joinToString(","), System.currentTimeMillis() + PENDING_TTL_MS)
-        toast(context, "下一条消息将隐蔽@全体（${wxids.size}人），仅生效一条")
-        log("指令已接管 talker=$talker 人数=${wxids.size}")
-        // 指令本身不发送，输入框由发送按钮 hook 清空
+        showMemberPicker(context, talker, wxids)
         return true
+    }
+
+    /**
+     * 弹出成员选择：第一行「全部成员」，下面逐个群成员，顶部可搜索。
+     * 每次发送都要选一次，不记忆上次的选择。
+     */
+    private fun showMemberPicker(context: FeatureContext, talker: String, allWxIds: List<String>) {
+        val activity = runCatching {
+            WeChatApis.currentActivity()?.currentActivity() as? Activity
+        }.getOrNull()
+        if (activity == null) {
+            toast(context, "当前不在聊天页，无法选择成员")
+            logError("选择成员失败：拿不到 Activity", null)
+            return
+        }
+        val chatroomApi = runCatching { WeChatApis.chatrooms() }.getOrNull()
+        val contacts = buildList {
+            add(
+                VoiceForwardMiuixDialog.ContactItem(
+                    id = ALL_MEMBER_ID,
+                    label = "全部成员（${allWxIds.size}人）",
+                    group = false,
+                    labels = listOf("全部", "所有人"),
+                    searchAliases = listOf("all", "全部", "所有人")
+                )
+            )
+            allWxIds.forEach { wxid ->
+                val name = runCatching { chatroomApi?.getMemberDisplayName(talker, wxid) }
+                    .getOrNull()?.takeIf { it.isNotBlank() } ?: wxid
+                val roomName = runCatching { chatroomApi?.getRoomDisplayName(talker, wxid) }
+                    .getOrNull()?.takeIf { it.isNotBlank() && it != name }
+                add(
+                    VoiceForwardMiuixDialog.ContactItem(
+                        id = wxid,
+                        label = name,
+                        group = false,
+                        searchAliases = listOfNotNull(wxid, roomName)
+                    )
+                )
+            }
+        }
+        VoiceForwardMiuixDialog.showContacts(
+            activity = activity,
+            contacts = contacts,
+            title = "选择要提醒的成员",
+            confirmText = "确定",
+            showGroupFilter = false,
+            allowEmpty = false,
+            onConfirm = { selected ->
+                val picked = if (selected.any { it.id == ALL_MEMBER_ID }) {
+                    allWxIds
+                } else {
+                    selected.map { it.id }.filter { it != ALL_MEMBER_ID }
+                }
+                if (picked.isEmpty()) {
+                    toast(context, "没有选择成员")
+                    return@showContacts
+                }
+                pending = PendingAt(talker, picked.joinToString(","), System.currentTimeMillis() + PENDING_TTL_MS)
+                toast(context, "下一条消息将隐蔽@${picked.size}人，仅生效一条")
+                log("已选择成员 talker=$talker 人数=${picked.size}")
+            },
+            onDismiss = { log("成员选择已取消 talker=$talker") }
+        )
     }
 
     private fun groupMemberWxIds(talker: String): List<String> {
@@ -244,6 +307,8 @@ class HiddenAtAllFeature : BaseFeature() {
         const val DEFAULT_ENABLE = true
         const val COMMAND = "#艾特"
         const val MAX_AT_USERS = 200
+        /** 选择页里「全部成员」这一行的虚拟 id。 */
+        private const val ALL_MEMBER_ID = "__hchat_at_all__"
         private const val PENDING_TTL_MS = 60_000L
         private const val INSERT_LOG_STRING = "Error insert message msg:%s talker:%s"
         private const val ALNODE_REGEX_STRING = "(?s)<alnode[^>]*>.*?</alnode>"
