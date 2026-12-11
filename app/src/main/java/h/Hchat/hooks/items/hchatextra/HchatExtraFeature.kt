@@ -18,6 +18,7 @@ import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -33,6 +34,7 @@ import h.Hchat.event.Events
 import h.Hchat.hooks.api.model.WeChatMessage
 import h.Hchat.hooks.api.model.WeChatMessageTypes
 import h.Hchat.hooks.api.core.WeChatApis
+import h.Hchat.hooks.api.message.SingleMessageMenuLocator
 import h.Hchat.hooks.core.BaseFeature
 import h.Hchat.hooks.core.DexInstallScheduler
 import h.Hchat.hooks.core.FeatureContext
@@ -178,6 +180,8 @@ private class HchatExtraHooker(
     )
 
     private val prefs = HchatStorage.preferences(context.hostContext(), HchatExtraSettings.PREFS_NAME)
+    private val detailsMenuBindings = Collections.synchronizedMap(WeakHashMap<MenuItem, Any>())
+    private val detailsMenuItemId = 0x48434454
     private val timeFormatterCache = ConcurrentHashMap<String, DateTimeFormatter>()
     private val hideAvatarPrefs = HchatStorage.preferences(
         context.hostContext(),
@@ -578,7 +582,73 @@ private class HchatExtraHooker(
             }
             complete = installed && complete
         }
-        return complete
+        val menuInstalled = installMessageDetailsMenu()
+        return complete && menuInstalled
+    }
+
+    private fun installMessageDetailsMenu(): Boolean {
+        val createMethods = SingleMessageMenuLocator.menuCreateMethods(context, logger)
+        val clickMethods = SingleMessageMenuLocator.menuClickMethods(context, logger)
+        val createHooked = createMethods.count { method ->
+            hookAfterOnce(method) { param ->
+                val args = param.args ?: return@hookAfterOnce
+                val menu = args.getOrNull(0) ?: return@hookAfterOnce
+                val view = args.getOrNull(1) as? View ?: return@hookAfterOnce
+                val message = resolveNativeMessage(view.tag) ?: return@hookAfterOnce
+                val item = addDetailsMenuItem(menu) ?: return@hookAfterOnce
+                detailsMenuBindings[item] = message
+            }
+        }
+        val clickHooked = clickMethods.count { method ->
+            hookOnce(method) { param ->
+                val item = param.args?.firstNotNullOfOrNull { it as? MenuItem } ?: return@hookOnce
+                if (item.itemId != detailsMenuItemId) return@hookOnce
+                val message = detailsMenuBindings.remove(item) ?: return@hookOnce
+                val activity = WeChatApis.currentActivity()?.currentActivity() ?: return@hookOnce
+                showRawMessageDetails(activity, messageDetails(message, includeContent = true))
+            }
+        }
+        if (createHooked <= 0) logger("消息详情菜单创建Hook未安装", null)
+        if (clickHooked <= 0) logger("消息详情菜单点击Hook未安装", null)
+        return createHooked > 0 && clickHooked > 0
+    }
+
+    private fun addDetailsMenuItem(menu: Any): MenuItem? {
+        (KavaReflector.invokeMethod(menu, "findItem", detailsMenuItemId) as? MenuItem)?.let { return it }
+        val title = "查看详情"
+        val added = KavaReflector.invokeMethod(menu, "add", 0, detailsMenuItemId, 0, title)
+            ?: KavaReflector.invokeMethod(menu, "add", 0, detailsMenuItemId, 0, title as CharSequence)
+            ?: KavaReflector.invokeMethod(menu, "f", detailsMenuItemId, title)
+            ?: KavaReflector.invokeMethod(menu, "f", detailsMenuItemId, title as CharSequence)
+        return (added as? MenuItem)
+            ?: KavaReflector.invokeMethod(menu, "findItem", detailsMenuItemId) as? MenuItem
+    }
+
+    private fun showRawMessageDetails(context: Context, details: MessageDetails) {
+        val text = buildString {
+            append("类型: ").append(details.type).append('\n')
+            append("msgId: ").append(details.id).append('\n')
+            append("msgSvrId: ").append(details.serverId).append('\n')
+            append("createTime: ").append(details.createTime).append('\n')
+            append("talker: ").append(details.talker).append('\n')
+            append("sender: ").append(details.sender).append('\n')
+            append("isSend: ").append(if (details.isSelf) 1 else 0).append('\n')
+            append("\ncontent:\n").append(details.content).append('\n')
+            append("\nmsgSource:\n").append(details.msgSource).append('\n')
+            append("\natuserlist:\n").append(details.atUserList).append('\n')
+        }
+        val body = TextView(context).apply {
+            setTextIsSelectable(true)
+            textSize = 12f
+            setPadding(dp(context, 12f), dp(context, 8f), dp(context, 12f), dp(context, 8f))
+            setText(text)
+        }
+        val scroll = ScrollView(context).apply { addView(body) }
+        AlertDialog.Builder(context)
+            .setTitle("消息详情")
+            .setView(scroll)
+            .setPositiveButton("关闭", null)
+            .show()
     }
 
     private fun captureMessageDetailsBindState(args: Array<Any?>?): MessageDetailsBindState {
