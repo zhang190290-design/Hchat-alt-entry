@@ -194,7 +194,7 @@ class HiddenAtAllFeature : BaseFeature() {
             expireAt = System.currentTimeMillis() + PENDING_TTL_MS,
             silent = true
         )
-        val sent = runCatching { WeChatApis.messages()?.sendXml(talker, xml) }.getOrDefault(false)
+        val sent = runCatching { WeChatApis.messages()?.sendXml(talker, xml) }.getOrNull() == true
         if (sent) {
             toast(context, "已发送静默@${wxids.size}人（残缺引用）")
             log("静默艾特已发送 talker=$talker 人数=${wxids.size} 正文长度=${body.length}")
