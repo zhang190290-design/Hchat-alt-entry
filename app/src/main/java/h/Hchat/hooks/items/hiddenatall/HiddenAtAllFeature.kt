@@ -92,6 +92,7 @@ class HiddenAtAllFeature : BaseFeature() {
             return true
         }
         val room = runCatching { WeChatApis.chatrooms()?.getChatroom(talker) }.getOrNull()
+        val self = runCatching { WeChatApis.account()?.selfWxId().orEmpty() }.getOrDefault("")
         val members = room?.memberIds
             ?.asSequence()
             ?.map { it.trim() }
