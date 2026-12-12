@@ -169,8 +169,9 @@ class HiddenAtAllFeature : BaseFeature() {
      * 只在内容含 atuserlist 时打印，用来确认注入是否真的进了上行请求。
      */
     /**
-     * 出网验证：DexKit 的 FindMethod 扫不到构造函数（<init>），
-     * 8.0.80 的 NetSceneSendMsg 是 q61.s0，直接反射取构造器 hook。
+     * 出网验证：hook 发送请求的组装入口 jz1.g#l(q61.s1)。
+     * 构造器 hook 在 LSPosed 下不稳定（只捕到 0 参那次），改 hook 普通方法。
+     * s1 字段：b=talker, d=content, e=type, f=flag, h=HashMap, i=发送类型, p=msgSource。
      */
     private fun installSendMonitor(context: FeatureContext, dexKit: DexKitBridge, loader: ClassLoader): Boolean {
         val clazz = runCatching { KavaReflector.loadClass(SEND_MSG_CLASS, loader) }.getOrNull()
@@ -178,35 +179,42 @@ class HiddenAtAllFeature : BaseFeature() {
             logError("未找到 $SEND_MSG_CLASS，无法验证出网", null)
             return false
         }
-        val ctors = clazz.declaredConstructors
-        log("出网候选 ${ctors.size} 个: " + ctors.joinToString { "<init>(" + it.parameterCount + ")" })
-        var hooked = 0
-        ctors.forEach { ctor ->
-            val ok = runCatching {
-                HookRegistry.get().hook(ctor, object : HookCallback {
-                    override fun before(param: HookParam) {
-                        val args = param.args ?: return
-                        val extra = args.getOrNull(4)
-                        val extraDesc = when (extra) {
-                            is Map<*, *> -> extra.entries.joinToString(",") {
-                                it.key.toString() + "=" + (it.value as? String)?.take(40)
-                            }
-                            null -> "null"
-                            else -> extra.javaClass.simpleName
-                        }
-                        val sourceArg = args.getOrNull(5) as? String
-                        log(
-                            "出网构造 参数=${args.size} flag=${args.getOrNull(3)} extra=[$extraDesc] " +
-                                "msgSourceArg=${sourceArg?.take(200)}"
-                        )
-                    }
-                })
-                true
-            }.getOrDefault(false)
-            if (ok) hooked++
+        val methods = clazz.declaredMethods.filter { it.parameterCount == 1 }
+        log("出网候选方法 ${methods.size} 个: " + methods.joinToString { it.name })
+        val target = methods.firstOrNull { it.name == "l" } ?: methods.firstOrNull()
+        if (target == null) {
+            logError("未找到组装方法", null)
+            return false
         }
-        log("出网监控已安装 ctor=$hooked/${ctors.size}")
-        return hooked > 0
+        return runCatching {
+            HookRegistry.get().hook(target, object : HookCallback {
+                override fun before(param: HookParam) {
+                    val arg = param.args?.getOrNull(0) ?: return
+                    val sendType = readIntField(arg, "i")
+                    val talker = readStringField(arg, "b")
+                    val content = readStringField(arg, "d")
+                    val msgSource = readStringField(arg, "p")
+                    val extra = runCatching {
+                        val f = KavaReflector.findFieldRecursive(arg.javaClass, "h") ?: return@runCatching null
+                        f.get(arg)
+                    }.getOrNull()
+                    val extraDesc = when (extra) {
+                        is Map<*, *> -> extra.entries.joinToString(",") { it.key.toString() + "=" + (it.value as? String)?.take(30) }
+                        null -> "null"
+                        else -> extra.javaClass.simpleName
+                    }
+                    log(
+                        "出网组装 类型=$sendType talker=$talker content=${content.take(20)} " +
+                            "extra=[$extraDesc] msgSource=${msgSource.take(220)}"
+                    )
+                }
+            })
+            log("出网监控已安装 ${target.declaringClass?.simpleName}#${target.name}")
+            true
+        }.getOrElse {
+            logError("出网监控安装失败", it)
+            false
+        }
     }
 
     /** 与 WeKit 一致：只注入 atuserlist，一个节点都不多写。 */
@@ -308,8 +316,8 @@ class HiddenAtAllFeature : BaseFeature() {
         private const val TYPE_TEXT = 1
         private const val PENDING_TTL_MS = 10_000L
         private const val INSERT_LOG_STRING = "Error insert message msg:%s talker:%s"
-        /** 8.0.80 的 NetSceneSendMsg（含 "NetSceneSendMsg:MsgSource:%s" 的类） */
-        private const val SEND_MSG_CLASS = "q61.s0"
+        /** 8.0.80 的发送组装器（内部 new q61.s0 NetSceneSendMsg） */
+        private const val SEND_MSG_CLASS = "jz1.g"
         private const val ALNODE_REGEX_STRING = "(?s)<alnode[^>]*>.*?</alnode>"
         private const val TAG = "[Hchat:HiddenAtAll]"
 
