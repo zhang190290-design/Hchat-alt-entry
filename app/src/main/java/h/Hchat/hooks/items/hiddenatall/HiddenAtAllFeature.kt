@@ -200,10 +200,9 @@ class HiddenAtAllFeature : BaseFeature() {
 
     private fun injectNodes(message: Any, item: PendingAt) {
         val atList = "<atuserlist><![CDATA[" + item.wxids + "]]></atuserlist>"
-        // silence=0（非静默）、tmp_node 在白名单内；notifystyleflag 不在白名单，写了也会被丢
-        val extra = "<silence>0</silence>" +
-            "<membercount>" + item.memberCount + "</membercount>" +
-            "<tmp_node><publisher-id></publisher-id></tmp_node>"
+        // 只注入 atuserlist：与手动 @ 成功那条一致（那条没有 membercount/silence），
+        // membercount 会让服务端按「@全体」处理，进而受群权限限制
+        val extra = ""
         val source = readMsgSource(message)
         val merged = when {
             source.isBlank() -> "<msgsource>$atList$extra</msgsource>"
