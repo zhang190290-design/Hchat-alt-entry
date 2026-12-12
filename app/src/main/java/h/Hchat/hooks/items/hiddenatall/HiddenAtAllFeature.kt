@@ -137,7 +137,7 @@ class HiddenAtAllFeature : BaseFeature() {
     ): String {
         val innerSource = "<msgsource>" +
             "<atuserlist><![CDATA[" + wxids + "]]></atuserlist>" +
-            "<silence>1</silence>" +
+            "<silence>0</silence>" +
             "<membercount>" + memberCount + "</membercount>" +
             "<notifystyleflag>1</notifystyleflag>" +
             "<tmp_node><publisher-id></publisher-id></tmp_node>" +
