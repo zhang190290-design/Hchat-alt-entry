@@ -37,7 +37,8 @@ class HiddenAtAllFeature : BaseFeature() {
     private data class PendingAt(
         val talker: String,
         val wxids: String,
-        val expireAt: Long
+        val expireAt: Long,
+        val silent: Boolean = false
     )
 
     @Volatile
@@ -79,7 +80,11 @@ class HiddenAtAllFeature : BaseFeature() {
 
     private fun handleCommand(context: FeatureContext, rawText: String): Boolean {
         if (!featureBoolean(KEY_ENABLE, DEFAULT_ENABLE)) return false
-        if (rawText.trim() != COMMAND) return false
+        val text = rawText.trim()
+        if (text.startsWith(SILENT_COMMAND)) {
+            return handleSilentAtAll(context, text.removePrefix(SILENT_COMMAND).trim())
+        }
+        if (text != COMMAND) return false
         val talker = currentTalker()
         if (!talker.endsWith("@chatroom")) {
             toast(context, "隐蔽@全体只能在群聊使用")
@@ -160,6 +165,60 @@ class HiddenAtAllFeature : BaseFeature() {
         )
     }
 
+    /**
+     * 静默安全@全体 + 残缺引用：
+     * 一条 type 57 的引用消息，refermsg 只有 displayname（渲染成占位引用框），
+     * 入库时注入 atuserlist / silence=1 / sec_msg_node / membercount。
+     */
+    private fun handleSilentAtAll(context: FeatureContext, body: String): Boolean {
+        val talker = currentTalker()
+        if (!talker.endsWith("@chatroom")) {
+            toast(context, "静默艾特只能在群聊使用")
+            log("非群聊，忽略 talker=$talker")
+            return true
+        }
+        if (body.isBlank()) {
+            toast(context, "用法：$SILENT_COMMAND 消息内容")
+            return true
+        }
+        val wxids = groupMemberWxIds(talker)
+        if (wxids.isEmpty()) {
+            toast(context, "群成员读取失败，请稍后重试")
+            logError("群成员为空 talker=$talker", null)
+            return true
+        }
+        val xml = buildSilentQuoteXml(body)
+        pending = PendingAt(
+            talker = talker,
+            wxids = wxids.joinToString(","),
+            expireAt = System.currentTimeMillis() + PENDING_TTL_MS,
+            silent = true
+        )
+        val sent = runCatching { WeChatApis.messages()?.sendXml(talker, xml) }.getOrDefault(false)
+        if (sent) {
+            toast(context, "已发送静默@${wxids.size}人（残缺引用）")
+            log("静默艾特已发送 talker=$talker 人数=${wxids.size} 正文长度=${body.length}")
+        } else {
+            pending = null
+            toast(context, "发送失败")
+            logError("静默艾特发送失败 talker=$talker", null)
+        }
+        return true
+    }
+
+    private fun buildSilentQuoteXml(body: String): String {
+        val title = body
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+        return "<msg><appmsg appid=\"\" sdkver=\"0\">" +
+            "<title>" + title + "</title>" +
+            "<action>view</action>" +
+            "<type>57</type>" +
+            "<refermsg><displayname>微信用户</displayname></refermsg>" +
+            "</appmsg></msg>"
+    }
+
     private fun groupMemberWxIds(talker: String): List<String> {
         val room = runCatching { WeChatApis.chatrooms()?.getChatroom(talker) }.getOrNull() ?: return emptyList()
         val self = runCatching { WeChatApis.account()?.selfWxId().orEmpty() }.getOrDefault("")
@@ -220,7 +279,17 @@ class HiddenAtAllFeature : BaseFeature() {
     }
 
     private fun injectAtUserList(message: Any, item: PendingAt, mergeNode: Method?) {
-        val node = "<atuserlist><![CDATA[${item.wxids}]]></atuserlist>"
+        val atNode = "<atuserlist><![CDATA[${item.wxids}]]></atuserlist>"
+        val node = if (item.silent) {
+            // 静默 + 安全消息标记：附在 atuserlist 后面一起合并
+            atNode +
+                "<silence>1</silence>" +
+                "<sec_msg_node><uuid>" + silentUuid() + "</uuid>" +
+                "<risk-file-flag /><risk-file-md5-list /></sec_msg_node>" +
+                "<membercount>" + item.wxids.split(',').size + "</membercount>"
+        } else {
+            atNode
+        }
         if (mergeNode != null) {
             val ok = runCatching { mergeNode.invoke(null, message, node, false) }.isSuccess
             if (ok) {
@@ -246,6 +315,9 @@ class HiddenAtAllFeature : BaseFeature() {
             .onSuccess { log("已通过字段写入注入 atuserlist 人数=${item.wxids.split(',').size}") }
             .onFailure { logError("字段写入失败", it) }
     }
+
+    private fun silentUuid(): String =
+        java.util.UUID.randomUUID().toString().replace("-", "") + "_"
 
     private fun readIntField(target: Any, name: String): Int {
         val field = runCatching { KavaReflector.findFieldRecursive(target.javaClass, name) }.getOrNull() ?: return -1
@@ -306,6 +378,7 @@ class HiddenAtAllFeature : BaseFeature() {
         const val KEY_ENABLE = "hidden_at_all_enable"
         const val DEFAULT_ENABLE = true
         const val COMMAND = "#艾特"
+        const val SILENT_COMMAND = "#静默艾特"
         const val MAX_AT_USERS = 200
         /** 选择页里「全部成员」这一行的虚拟 id。 */
         private const val ALL_MEMBER_ID = "__hchat_at_all__"
