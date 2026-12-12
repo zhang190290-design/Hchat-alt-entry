@@ -67,7 +67,6 @@ class HiddenAtAllFeature : BaseFeature() {
             ok
         }
         scheduleHookInstall(context)
-        DexInstallScheduler.schedule("$ID:send_monitor", "出网 msgsource 监控") { installSendMonitor(context) }
         subscribe(Events.DexReady::class.java) { scheduleHookInstall(context) }
     }
 
@@ -157,6 +156,7 @@ class HiddenAtAllFeature : BaseFeature() {
                 }
             })
             installed = true
+            installSendMonitor(context, dexKit, loader)
             true
         }.getOrElse {
             logError("hook 入库方法失败", it)
@@ -168,9 +168,7 @@ class HiddenAtAllFeature : BaseFeature() {
      * 出网验证：hook setMsgSource，组包前写入的 msgsource 会经过这里。
      * 只在内容含 atuserlist 时打印，用来确认注入是否真的进了上行请求。
      */
-    private fun installSendMonitor(context: FeatureContext): Boolean {
-        val loader = runCatching { context.hostClassLoader() }.getOrNull() ?: return false
-        val dexKit = runCatching { context.dexKitBridge() }.getOrNull() ?: return false
+    private fun installSendMonitor(context: FeatureContext, dexKit: DexKitBridge, loader: ClassLoader): Boolean {
         val setter = runCatching {
             val find = FindMethod()
             find.matcher(
