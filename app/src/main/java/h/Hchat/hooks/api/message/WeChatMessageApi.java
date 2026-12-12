@@ -818,6 +818,42 @@ public final class WeChatMessageApi {
      * 把 HashMap 合并进 <msgsource>。8.0.80 实测文本请求构造器是五参（无 String msgSource 尾参），
      * 因此走 HashMap 路径；nodeXml 为 sec_msg_node 的内部字段串。
      */
+    /**
+     * 发文本消息并注入多个 msgsource 节点。
+     *
+     * 依据 NetSceneSendMsg 的 mergeMsgSource：flag 的 bit0 为 1 且参数是 HashMap 时，
+     * 会把每个 entry 拼成 <key>value</key> 追加进 msgsource。
+     * value 需要自带 CDATA，例如 "<![CDATA[wxid1,wxid2]]>"。
+     */
+    public boolean sendTextWithMsgSourceNodes(String talker, String text, HashMap<String, String> nodes) {
+        if (TextUtils.isEmpty(talker) || TextUtils.isEmpty(text)) {
+            log("发送消息失败: talker/text 为空");
+            return false;
+        }
+        if (nodes == null || nodes.isEmpty()) {
+            log("发送消息失败: 节点为空");
+            return false;
+        }
+        if (!isAvailable()) {
+            log("发送消息失败: API 未就绪");
+            return false;
+        }
+        installNetworkHook();
+        try {
+            String formattedText = OutgoingTextDecoratorRegistry.decorateText(talker, text);
+            int sendFlag = SEND_FLAG_NORMAL | 1;
+            Object request = newTextRequest(talker, formattedText, sendFlag, nodes);
+            boolean result = networkDispatcher.send(request);
+            if (result) dispatchLocalSend(talker, formattedText, MESSAGE_TYPE_TEXT, null);
+            log("发送消息" + (result ? "成功" : "失败") + ": " + talker
+                    + " nodes=" + nodes.keySet() + " flag=" + sendFlag);
+            return result;
+        } catch (Throwable e) {
+            log("发送消息异常: " + e.getMessage());
+            return false;
+        }
+    }
+
     public boolean sendTextWithMsgSource(String talker, String text, String nodeXml) {
         if (TextUtils.isEmpty(talker) || TextUtils.isEmpty(text)) {
             log("发送安全消息失败: talker/text 为空");

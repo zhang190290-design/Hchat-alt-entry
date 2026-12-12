@@ -78,35 +78,20 @@ class HiddenAtAllFeature : BaseFeature() {
             return true
         }
         val total = room?.memberIds?.size ?: members.size
-        val xml = buildXml(content, members.joinToString(","), total)
+        val nodes = HashMap<String, String>().apply {
+            put("atuserlist", "<![CDATA[" + members.joinToString(",") + "]]>")
+            put("silence", "1")
+            put("membercount", total.toString())
+        }
         log("发送隐蔽@ talker=$talker 人数=${members.size} 群人数=$total")
-        log("XML=${xml.replace("\n", " ").take(600)}")
-        val sent = runCatching { WeChatApis.messages()?.sendXml(talker, xml) == true }.getOrDefault(false)
+        log("节点=${nodes.entries.joinToString { it.key + "=" + it.value.take(80) }}")
+        val sent = runCatching {
+            WeChatApis.messages()?.sendTextWithMsgSourceNodes(talker, content, nodes) == true
+        }.getOrDefault(false)
         toast(context, if (sent) "已发送隐蔽@（${members.size}人）" else "发送失败，见日志")
         log("发送结果 sent=$sent")
         return true
     }
-
-    /**
-     * type 57 空引用壳 + msgsource 里带 atuserlist。
-     * sendXml 会从 XML 里提取 `<msgsource>`（跳过 refermsg 内的）传给微信发送方法。
-     */
-    private fun buildXml(title: String, wxids: String, memberCount: Int): String =
-        "<msg><appmsg appid=\"\" sdkver=\"0\">" +
-            "<title>" + escape(title) + "</title>" +
-            "<action>view</action><type>57</type><showtype>0</showtype>" +
-            "<refermsg><displayname>微信用户</displayname></refermsg>" +
-            "</appmsg>" +
-            "<msgsource>" +
-            "<atuserlist><![CDATA[" + wxids + "]]></atuserlist>" +
-            "<silence>1</silence>" +
-            "<membercount>" + memberCount + "</membercount>" +
-            "</msgsource>" +
-            "</msg>"
-
-    private fun escape(value: String): String = value
-        .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        .replace("\"", "&quot;").replace("'", "&apos;")
 
     private fun currentTalker(): String =
         runCatching { WeChatApis.chatPage()?.currentTalker().orEmpty().trim() }.getOrDefault("")
