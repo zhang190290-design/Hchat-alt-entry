@@ -20,15 +20,17 @@ import org.luckypray.dexkit.query.matchers.MethodMatcher
 import java.lang.reflect.Method
 
 /**
- * 隐蔽 @全体。
+ * 隐蔽 @全体 —— 第一版：只做最小闭环，不做任何猜测性结构。
  *
- * 原理（参考知友 AARCNoa/zhiyou 的 MentionMembers）：微信的「有人@我」由服务端按
- * msgsource 里的 `<atuserlist>` 里真实 wxid 推送，与正文是否出现 "@" 无关，也不校验权限。
- * 所以在消息入库那一刻把 atuserlist 注入 MsgInfo 的 msgsource，正文原样发出，
- * 对方收到 @ 提醒但看不到任何 @ 文本。
+ * 参照知友 AARCNoa/zhiyou 的 MentionMembers 成功方案：
+ *   1. 入库存库方法 hookBefore
+ *   2. 只认「自己发出 + type=1 文本 + 会话匹配」的消息
+ *   3. 只注入一个节点 `<atuserlist><![CDATA[wxid1,wxid2,...]]></atuserlist>`
+ *   4. 正文原样发出，不拼 @、不构造引用消息、不加 silence/membercount/signature
  *
- * 入口用指令：群聊里先发 `#艾特`（指令本身不会发出去），下一条消息（文本/图片/表情/语音等）
- * 自动注入 atuserlist，只生效一条。
+ * 入口：群聊里发 `#艾特`（指令本身不发送），下一条文本消息生效，只生效一条。
+ * 这一版先把「注入是否真的落进 msgsource」和「对方是否收到 @ 提醒」验证清楚，
+ * 验证通过后再考虑扩展消息类型。
  */
 class HiddenAtAllFeature : BaseFeature() {
 
@@ -73,7 +75,7 @@ class HiddenAtAllFeature : BaseFeature() {
         DexInstallScheduler.schedule(ID, name()) { installInsertHook(context) }
     }
 
-    // ================= 指令入口 =================
+    // ================= 指令 =================
 
     private fun handleCommand(context: FeatureContext, rawText: String): Boolean {
         if (!featureBoolean(KEY_ENABLE, DEFAULT_ENABLE)) return false
@@ -91,9 +93,8 @@ class HiddenAtAllFeature : BaseFeature() {
             return true
         }
         pending = PendingAt(talker, wxids.joinToString(","), System.currentTimeMillis() + PENDING_TTL_MS)
-        toast(context, "下一条消息将隐蔽@全体（${wxids.size}人），仅生效一条")
-        log("指令已接管 talker=$talker 人数=${wxids.size}")
-        // 指令本身不发送，输入框由发送按钮 hook 清空
+        toast(context, "下一条文本消息将隐蔽@全体（${wxids.size}人）")
+        log("指令已接管 talker=$talker 人数=${wxids.size} wxids=${wxids.joinToString(",").take(120)}")
         return true
     }
 
@@ -112,7 +113,7 @@ class HiddenAtAllFeature : BaseFeature() {
     private fun currentTalker(): String =
         runCatching { WeChatApis.chatPage()?.currentTalker().orEmpty().trim() }.getOrDefault("")
 
-    // ================= 入库注入 =================
+    // ================= 入库注入（第一步核心） =================
 
     private fun installInsertHook(context: FeatureContext): Boolean {
         val loader = runCatching { context.hostClassLoader() }.getOrNull() ?: return false
@@ -128,60 +129,77 @@ class HiddenAtAllFeature : BaseFeature() {
             HookRegistry.get().hook(insert, object : HookCallback {
                 override fun before(param: HookParam) {
                     val item = pending ?: return
-                    val now = System.currentTimeMillis()
-                    if (now > item.expireAt) {
+                    if (System.currentTimeMillis() > item.expireAt) {
                         pending = null
+                        log("pending 已过期，清除")
                         return
                     }
                     val message = param.args?.getOrNull(0) ?: return
-                    // 只处理自己发出、且会话匹配的消息；其他类型（图片/表情/语音）同样放行
+
                     val isSend = readIntField(message, "field_isSend")
-                    if (isSend != 1) return
+                    val type = readIntField(message, "field_type")
                     val talker = readStringField(message, "field_talker")
-                    if (talker.isNotBlank() && talker != item.talker) {
-                        log("会话不匹配，丢弃 talker=$talker 期望=${item.talker}")
-                        pending = null
-                        return
-                    }
-                    val typeCode = readIntField(message, "field_type")
+                    log("入库拦截 isSend=$isSend type=$type talker=$talker 期望=${item.talker}")
+
+                    // 只认自己发出的文本消息；不匹配一律保留 pending，交给下一条
+                    if (isSend != 1) return
+                    if (type != TYPE_TEXT) return
+                    if (talker != item.talker) return
+
                     pending = null
+                    val before = readMsgSource(message)
                     injectAtUserList(message, item, mergeNode)
-                    log("注入完成 type=$typeCode talker=${item.talker}")
+                    val after = readMsgSource(message)
+                    val injected = after.contains("<atuserlist>")
+                    log(
+                        "注入结果 injected=$injected 人数=${item.wxids.split(',').size} " +
+                            "beforeLen=${before.length} afterLen=${after.length} " +
+                            "after=${after.take(240)}"
+                    )
                 }
             })
-        }.onFailure {
+            installed = true
+            true
+        }.getOrElse {
             logError("hook 入库方法失败", it)
-            return false
+            false
         }
-        return true
+    }
+
+    /** 8.0.80 的 msgsource 字段是 lm.d8.G；优先按字段名找，兜底按混淆名。 */
+    private fun readMsgSource(message: Any): String {
+        val byName = runCatching {
+            KavaReflector.findFieldRecursive(message.javaClass, "field_msgSource")
+        }.getOrNull()
+        val field = byName ?: runCatching { KavaReflector.findFieldRecursive(message.javaClass, "G") }.getOrNull()
+        if (field == null) return ""
+        return runCatching { field.get(message) as? String }.getOrNull().orEmpty()
+    }
+
+    private fun writeMsgSource(message: Any, value: String): Boolean {
+        val byName = runCatching {
+            KavaReflector.findFieldRecursive(message.javaClass, "field_msgSource")
+        }.getOrNull()
+        val field = byName ?: runCatching { KavaReflector.findFieldRecursive(message.javaClass, "G") }.getOrNull()
+            ?: return false
+        return runCatching { field.set(message, value); true }.getOrDefault(false)
     }
 
     private fun injectAtUserList(message: Any, item: PendingAt, mergeNode: Method?) {
         val node = "<atuserlist><![CDATA[${item.wxids}]]></atuserlist>"
         if (mergeNode != null) {
-            val ok = runCatching { mergeNode.invoke(null, message, node, false) }.isSuccess
-            if (ok) {
-                log("已通过节点合并注入 atuserlist 人数=${item.wxids.split(',').size}")
-                return
-            }
+            val result = runCatching { mergeNode.invoke(null, message, node, false) }
+            log("节点合并调用 ok=${result.isSuccess} err=${result.exceptionOrNull()?.javaClass?.simpleName}")
+            if (result.isSuccess) return
         }
-        // 兜底：直接改写消息对象的 msgsource 字段（8.0.80 为 lm.d8.G）
-        val field = runCatching { KavaReflector.findFieldRecursive(message.javaClass, "G") }.getOrNull()
-        if (field == null) {
-            logError("注入失败：未找到 msgsource 字段", null)
-            return
+        val source = readMsgSource(message)
+        val merged = when {
+            source.isBlank() -> "<msgsource>$node</msgsource>"
+            source.contains("<msgsource>") -> source.replaceFirst("<msgsource>", "<msgsource>$node")
+            else -> "<msgsource>$source$node</msgsource>"
         }
-        val source = runCatching { field.get(message) as? String }.getOrNull().orEmpty()
-        val merged = if (source.isBlank()) {
-            "<msgsource>$node</msgsource>"
-        } else if (source.contains("<msgsource>")) {
-            source.replaceFirst("<msgsource>", "<msgsource>$node")
-        } else {
-            "<msgsource>$node$source</msgsource>"
-        }
-        runCatching { field.set(message, merged) }
-            .onSuccess { log("已通过字段写入注入 atuserlist 人数=${item.wxids.split(',').size}") }
-            .onFailure { logError("字段写入失败", it) }
+        val ok = writeMsgSource(message, merged)
+        log("字段直写 ok=$ok")
     }
 
     private fun readIntField(target: Any, name: String): Int {
@@ -244,9 +262,12 @@ class HiddenAtAllFeature : BaseFeature() {
         const val DEFAULT_ENABLE = true
         const val COMMAND = "#艾特"
         const val MAX_AT_USERS = 200
+        private const val TYPE_TEXT = 1
         private const val PENDING_TTL_MS = 60_000L
         private const val INSERT_LOG_STRING = "Error insert message msg:%s talker:%s"
         private const val ALNODE_REGEX_STRING = "(?s)<alnode[^>]*>.*?</alnode>"
         private const val TAG = "[Hchat:HiddenAtAll]"
+
+        @Volatile private var installed = false
     }
 }
