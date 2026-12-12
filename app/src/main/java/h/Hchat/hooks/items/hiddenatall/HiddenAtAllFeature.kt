@@ -20,19 +20,17 @@ import org.luckypray.dexkit.query.matchers.MethodMatcher
 import java.lang.reflect.Method
 
 /**
- * 隐蔽 @全体 —— 第三版：type 57 空壳引用 + 入库注入。
+ * 隐蔽 @全体 —— 第四版：严格按 WeKit MentionMembers 的架构，适配微信 8.0.80。
  *
- * 依据（已逆向确认）：
- *   1. appmsg 的发送时序是「构造 MsgInfo → 入库 → 读 G 构造请求（d4.java:523
- *      `h9Var.set(11, oa.a(this.f.G))`）→ 发送」，入库时改 G 能带到上行；
- *      文本消息（NetSceneSendMsg）则是先构造请求再入库，改晚了无效。
- *   2. 客户端 @ 判断（notification/e0）只看 `.msgsource.atuserlist` 是否含自己。
+ * 关键约束（来自对成功实现的逆向）：
+ *   1. 只处理文本消息（type == 1）。appmsg（49/822083633）服务端不认 atuserlist。
+ *   2. 只注入一个节点 <atuserlist><![CDATA[wxid,…]]></atuserlist>，不写 silence/membercount。
+ *   3. 注入点在「入库之前」，靠微信自己的 newsendmsg（cmdId 522 字段 6 msgSource）把它带出网。
+ *   4. 发送走原生发送按钮：指令只挂令牌，正文由用户自己输入发送。
  *
- * 做法：先发一条 type 57 的空壳引用（refermsg 里只放 displayname 占位），
- * 同时挂上 pending；入库 hook 命中这条消息时把 atuserlist/silence/membercount
- * 注入 G 字段，随后 NetSceneSendAppMsg 读 G 上行。
- *
- * 入口：群聊里发 `#艾特 要发的内容`。
+ * 8.0.80 实测锚点：
+ *   入库方法 com.tencent.mm.storage.g9#a(MsgInfo, boolean, boolean) -> long
+ *   节点合并 MsgSourceHelper 内 (msgInfo, nodeXml, boolean) -> void，正则字面量 "<alnode…>…</alnode>"
  */
 class HiddenAtAllFeature : BaseFeature() {
 
@@ -76,31 +74,27 @@ class HiddenAtAllFeature : BaseFeature() {
         DexInstallScheduler.schedule(ID, name()) { installInsertHook(context) }
     }
 
-    // ================= 指令 =================
+    // ================= 指令：只挂令牌，不发送 =================
 
     private fun handleCommand(context: FeatureContext, rawText: String): Boolean {
         val enabled = featureBoolean(KEY_ENABLE, DEFAULT_ENABLE)
-        if (rawText.trim().startsWith(COMMAND)) log("指令进入 enabled=$enabled text=${rawText.take(30)}")
-        if (!enabled) return false
         val text = rawText.trim()
-        if (!text.startsWith(COMMAND)) return false
-        val content = text.removePrefix(COMMAND).trim()
-        if (content.isEmpty()) {
-            toast(context, "用法：$COMMAND 要发的内容")
-            return true
+        if (text != COMMAND) {
+            if (text.startsWith(COMMAND)) log("指令格式不对（只认纯 $COMMAND）text=${text.take(30)}")
+            return false
         }
+        log("指令进入 enabled=$enabled")
+        if (!enabled) return false
+
         val talker = currentTalker()
         if (!talker.endsWith("@chatroom")) {
             toast(context, "隐蔽@全体只能在群聊使用")
-            log("非群聊 talker=$talker")
             return true
         }
         val room = runCatching { WeChatApis.chatrooms()?.getChatroom(talker) }.getOrNull()
-        val self = runCatching { WeChatApis.account()?.selfWxId().orEmpty() }.getOrDefault("")
         val members = room?.memberIds
             ?.asSequence()
             ?.map { it.trim() }
-            // 包含自己：@全体 的 atuserlist 是全群成员，与 membercount 一致
             ?.filter { it.isNotEmpty() && it != "weixin" && it != "filehelper" }
             ?.distinct()
             ?.take(MAX_AT_USERS)
@@ -112,74 +106,13 @@ class HiddenAtAllFeature : BaseFeature() {
             return true
         }
         val total = room?.memberIds?.size ?: members.size
-        // 先挂 pending，再发 type57 空壳；入库 hook 命中 appmsg 时写本体 G 字段
         pending = PendingAt(talker, members.joinToString(","), total, System.currentTimeMillis() + PENDING_TTL_MS)
-        val xml = buildShellXml(content)
-        log("发送隐蔽@ talker=$talker 人数=${members.size} 群人数=$total")
-        val sent = runCatching { WeChatApis.messages()?.sendXml(talker, xml) == true }.getOrDefault(false)
-        if (!sent) pending = null
-        toast(context, if (sent) "已发送隐蔽@（${members.size}人）" else "发送失败，见日志")
-        log("发送结果 sent=$sent")
+        toast(context, "下一条文本消息将隐蔽@全体（${members.size}人）")
+        log("令牌已挂 talker=$talker 人数=${members.size} 群人数=$total")
         return true
     }
 
-    /**
-     * 按成功样本的结构生成完整 appmsg 模板（节点齐全但值为空），
-     * 只替换 title；refermsg 保留空壳。
-     */
-    private fun buildShellXml(title: String): String {
-        val t = escape(title)
-        return "<msg><appmsg appid=\"\" sdkver=\"0\">" +
-            "<title>" + t + "</title>" +
-            "<des /><username />" +
-            "<action>view</action><type>57</type><showtype>0</showtype>" +
-            "<content /><msgcontent /><url /><lowurl />" +
-            "<forwardflag>0</forwardflag><dataurl /><lowdataurl /><contentattr>0</contentattr>" +
-            "<streamvideo><streamvideourl /><streamvideototaltime>0</streamvideototaltime>" +
-            "<streamvideotitle /><streamvideowording /><streamvideoweburl />" +
-            "<streamvideothumburl /><streamvideoaduxinfo /><streamvideopublishid /></streamvideo>" +
-            "<canvasPageItem><canvasPageXml><![CDATA[]]></canvasPageXml></canvasPageItem>" +
-            "<refermsg><displayname>微信用户</displayname></refermsg>" +
-            "<appattach><totallen>0</totallen><attachid /><cdnattachurl />" +
-            "<emoticonmd5></emoticonmd5><aeskey></aeskey><fileext />" +
-            "<islargefilemsg>0</islargefilemsg><filename /></appattach>" +
-            "<extinfo /><androidsource>0</androidsource><thumburl /><mediatagname />" +
-            "<messageaction><![CDATA[]]></messageaction><messageext><![CDATA[]]></messageext>" +
-            "<emoticongift><packageflag>0</packageflag><packageid /></emoticongift>" +
-            "<emoticonshared><packageflag>0</packageflag><packageid /></emoticonshared>" +
-            "<designershared><designeruin>0</designeruin><designername>null</designername>" +
-            "<designerrediretcturl><![CDATA[null]]></designerrediretcturl></designershared>" +
-            "<emotionpageshared><tid>0</tid><title /><desc />" +
-            "<iconUrl><![CDATA[null]]></iconUrl><secondUrl /><pageType>0</pageType>" +
-            "<setKey>null</setKey></emotionpageshared>" +
-            "<webviewshared><shareUrlOriginal /><shareUrlOpen /><jsAppId />" +
-            "<publisherId /><publisherReqId /></webviewshared>" +
-            "<template_id /><md5 /><websearch />" +
-            "<weappinfo><username /><appid /><appservicetype>0</appservicetype>" +
-            "<secflagforsinglepagemode>0</secflagforsinglepagemode>" +
-            "<videopageinfo><thumbwidth>0</thumbwidth><thumbheight>0</thumbheight>" +
-            "<fromopensdk>0</fromopensdk></videopageinfo></weappinfo>" +
-            "<statextstr /><musicShareItem><musicDuration>0</musicDuration></musicShareItem>" +
-            "<directshare>0</directshare>" +
-            "<gamesshare><liteappext><liteappbizdata /><priority>0</priority></liteappext>" +
-            "<appbrandext><litegameinfo /><priority>-1</priority></appbrandext>" +
-            "<gameshareid /><sharedata /><isvideo>0</isvideo><duration>0</duration>" +
-            "<isexposed>0</isexposed><readtext /></gamesshare>" +
-            "<mpsharetrace><hasfinderelement>0</hasfinderelement><lastgmsgid /></mpsharetrace>" +
-            "<liteapp><id>null</id><path /><query /><istransparent>0</istransparent>" +
-            "<hideicon>0</hideicon><forbidforward>0</forbidforward></liteapp>" +
-            "<opensdk_share_is_modified>0</opensdk_share_is_modified>" +
-            "</appmsg>" +
-            "<fromusername></fromusername><scene>0</scene>" +
-            "<appinfo><version>1</version><appname /></appinfo><commenturl />" +
-            "</msg>"
-    }
-
-    private fun escape(value: String): String = value
-        .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        .replace("\"", "&quot;").replace("'", "&apos;")
-
-    // ================= 入库注入（保留：待验证 refermsg 方案后可清理） =================
+    // ================= 入库注入 =================
 
     private fun installInsertHook(context: FeatureContext): Boolean {
         val loader = runCatching { context.hostClassLoader() }.getOrNull() ?: return false
@@ -189,14 +122,15 @@ class HiddenAtAllFeature : BaseFeature() {
             logError("未定位到消息入库方法（$INSERT_LOG_STRING）", null)
             return false
         }
-        log("入库方法=${insert.declaringClass?.name}#${insert.name} 参数=${insert.parameterCount}")
+        val mergeNode = locateMergeMsgSourceNode(dexKit, loader)
+        log("入库方法=${insert.declaringClass?.name}#${insert.name} 参数=${insert.parameterCount} 节点合并=${mergeNode != null}")
         return runCatching {
             HookRegistry.get().hook(insert, object : HookCallback {
                 override fun before(param: HookParam) {
                     val item = pending ?: return
                     if (System.currentTimeMillis() > item.expireAt) {
                         pending = null
-                        log("pending 过期，清除")
+                        log("令牌过期，清除")
                         return
                     }
                     val message = param.args?.getOrNull(0) ?: return
@@ -204,17 +138,20 @@ class HiddenAtAllFeature : BaseFeature() {
                     val type = readIntField(message, "field_type")
                     val talker = readStringField(message, "field_talker")
                     log("入库拦截 isSend=$isSend type=$type talker=$talker 期望=${item.talker}")
+
+                    // 严格只处理自己发出的文本消息
                     if (isSend != 1) return
-                    if (!isAppMsgType(type)) return
+                    if (type != TYPE_TEXT) {
+                        log("非文本消息 type=$type，跳过注入")
+                        return
+                    }
                     if (talker != item.talker) return
+
                     pending = null
                     val before = readMsgSource(message)
-                    injectNodes(message, item)
+                    injectAtUserList(message, item, mergeNode)
                     val after = readMsgSource(message)
-                    log(
-                        "注入结果 atUsers=${after.contains("<atuserlist>")} " +
-                            "beforeLen=${before.length} afterLen=${after.length}"
-                    )
+                    log("注入结果 atUsers=${after.contains("<atuserlist>")} beforeLen=${before.length} afterLen=${after.length}")
                 }
             })
             installed = true
@@ -225,9 +162,23 @@ class HiddenAtAllFeature : BaseFeature() {
         }
     }
 
-    /** appmsg 在库里的 type 是 49，群聊里常见编码 822083633 = (49 shl 24) or 49。 */
-    private fun isAppMsgType(type: Int): Boolean =
-        type == 49 || type == 822083633 || (type and 0xFF) == 49
+    /** 与 WeKit 一致：只注入 atuserlist，一个节点都不多写。 */
+    private fun injectAtUserList(message: Any, item: PendingAt, mergeNode: Method?) {
+        val node = "<atuserlist><![CDATA[" + item.wxids + "]]></atuserlist>"
+        if (mergeNode != null) {
+            val result = runCatching { mergeNode.invoke(null, message, node, false) }
+            log("节点合并 ok=${result.isSuccess} err=${result.exceptionOrNull()?.javaClass?.simpleName}")
+            if (result.isSuccess) return
+        }
+        val source = readMsgSource(message)
+        val merged = when {
+            source.isBlank() -> "<msgsource>$node</msgsource>"
+            source.contains("<msgsource>") -> source.replaceFirst("<msgsource>", "<msgsource>$node")
+            else -> "<msgsource>$source$node</msgsource>"
+        }
+        val ok = writeMsgSource(message, merged)
+        log("字段直写 ok=$ok")
+    }
 
     private fun readMsgSource(message: Any): String {
         val field = KavaReflector.findFieldRecursive(message.javaClass, "field_msgSource")
@@ -243,23 +194,6 @@ class HiddenAtAllFeature : BaseFeature() {
         return runCatching { field.set(message, value); true }.getOrDefault(false)
     }
 
-    private fun injectNodes(message: Any, item: PendingAt) {
-        // 对照成功样本：atuserlist 列出全群成员（含自己），与 membercount 一致，silence=1
-        val atList = "<atuserlist><![CDATA[" + item.wxids + "]]></atuserlist>"
-        val extra = "<silence>1</silence><membercount>" + item.memberCount + "</membercount>"
-        val source = readMsgSource(message)
-        val merged = when {
-            source.isBlank() -> "<msgsource>$atList$extra</msgsource>"
-            source.contains("<msgsource>") -> source.replaceFirst("<msgsource>", "<msgsource>$atList$extra")
-            else -> "<msgsource>$source$atList$extra</msgsource>"
-        }
-        val ok = writeMsgSource(message, merged)
-        log("写入 msgsource ok=$ok 节点=$extra")
-    }
-
-    private fun currentTalker(): String =
-        runCatching { WeChatApis.chatPage()?.currentTalker().orEmpty().trim() }.getOrDefault("")
-
     private fun readIntField(target: Any, name: String): Int {
         val field = KavaReflector.findFieldRecursive(target.javaClass, name) ?: return -1
         return runCatching { (field.get(target) as? Number)?.toInt() ?: -1 }.getOrDefault(-1)
@@ -270,6 +204,7 @@ class HiddenAtAllFeature : BaseFeature() {
         return runCatching { field.get(target) as? String }.getOrNull().orEmpty()
     }
 
+    /** 8.0.80：com.tencent.mm.storage.g9#a(MsgInfo, boolean, boolean) -> long */
     private fun locateInsertMessage(dexKit: DexKitBridge, loader: ClassLoader): Method? {
         for (paramCount in intArrayOf(3, 2)) {
             val found = runCatching {
@@ -289,6 +224,21 @@ class HiddenAtAllFeature : BaseFeature() {
         return null
     }
 
+    private fun locateMergeMsgSourceNode(dexKit: DexKitBridge, loader: ClassLoader): Method? =
+        runCatching {
+            val find = FindMethod()
+            val matcher = MethodMatcher()
+            matcher.usingStrings(listOf(ALNODE_REGEX_STRING))
+            matcher.paramCount(3)
+            find.matcher(matcher)
+            dexKit.findMethod(find)
+                .asSequence()
+                .mapNotNull { data -> runCatching { data.getMethodInstance(loader) }.getOrNull() }
+                .firstOrNull { method -> java.lang.reflect.Modifier.isStatic(method.modifiers) }
+        }.getOrNull()
+
+    private fun currentTalker(): String =
+        runCatching { WeChatApis.chatPage()?.currentTalker().orEmpty().trim() }.getOrDefault("")
 
     private fun toast(context: FeatureContext, message: String) {
         runCatching {
@@ -307,9 +257,11 @@ class HiddenAtAllFeature : BaseFeature() {
         const val DEFAULT_ENABLE = true
         const val COMMAND = "#艾特"
         const val MAX_AT_USERS = 200
-        private const val AT_ALL = "notify@all"
+        /** 微信消息类型：文本。WeKit 的注入只对文本生效。 */
+        private const val TYPE_TEXT = 1
         private const val PENDING_TTL_MS = 60_000L
         private const val INSERT_LOG_STRING = "Error insert message msg:%s talker:%s"
+        private const val ALNODE_REGEX_STRING = "(?s)<alnode[^>]*>.*?</alnode>"
         private const val TAG = "[Hchat:HiddenAtAll]"
 
         @Volatile private var installed = false
