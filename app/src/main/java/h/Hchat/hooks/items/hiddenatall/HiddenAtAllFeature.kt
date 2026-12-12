@@ -5,7 +5,6 @@ import android.os.Looper
 import android.widget.Toast
 import h.Hchat.event.Events
 import h.Hchat.hooks.api.core.WeChatApis
-import h.Hchat.hooks.api.model.WeChatMessage
 import h.Hchat.hooks.core.BaseFeature
 import h.Hchat.hooks.core.DexInstallScheduler
 import h.Hchat.hooks.core.FeatureContext
@@ -108,65 +107,28 @@ class HiddenAtAllFeature : BaseFeature() {
             return true
         }
         val total = room?.memberIds?.size ?: members.size
-        val selfWxId = runCatching { WeChatApis.account()?.selfWxId().orEmpty() }.getOrDefault("")
-        val quote = latestMessage(talker)
-        val xml = buildQuoteXml(content, talker, selfWxId, members.joinToString(","), total, quote)
-        log("发送隐蔽@ talker=$talker 人数=${members.size} 群人数=$total quote=${quote != null}")
-        log("XML=${xml.replace("\n", " ").take(700)}")
+        // 先挂 pending，再发 type57 空壳；入库 hook 命中 appmsg 时写本体 G 字段
+        pending = PendingAt(talker, members.joinToString(","), total, System.currentTimeMillis() + PENDING_TTL_MS)
+        val xml = buildShellXml(content)
+        log("发送隐蔽@ talker=$talker 人数=${members.size} 群人数=$total")
         val sent = runCatching { WeChatApis.messages()?.sendXml(talker, xml) == true }.getOrDefault(false)
+        if (!sent) pending = null
         toast(context, if (sent) "已发送隐蔽@（${members.size}人）" else "发送失败，见日志")
         log("发送结果 sent=$sent")
         return true
     }
 
-    /** 取最近一条消息作为引用目标；取不到时回退空壳引用。 */
-    private fun latestMessage(talker: String): WeChatMessage? =
-        runCatching { WeChatApis.messageStore()?.queryHistoryMsg(talker, 1)?.lastOrNull() }.getOrNull()
-
-    /**
-     * 构造引用消息：msgsource 写在 refermsg 内部（引用快照），
-     * 这样不会经过 G 字段的 fromXml 白名单过滤，节点能完整保留。
-     */
-    private fun buildQuoteXml(
-        title: String,
-        talker: String,
-        selfWxId: String,
-        wxids: String,
-        memberCount: Int,
-        quote: WeChatMessage?
-    ): String {
-        val innerSource = "<msgsource>" +
-            "<atuserlist><![CDATA[" + wxids + "]]></atuserlist>" +
-            "<silence>0</silence>" +
-            "<membercount>" + memberCount + "</membercount>" +
-            "<notifystyleflag>1</notifystyleflag>" +
-            "<tmp_node><publisher-id></publisher-id></tmp_node>" +
-            "</msgsource>"
-        val refer = if (quote != null && quote.msgSvrId > 0L) {
-            "<type>" + (if (quote.type > 0) quote.type else 49) + "</type>" +
-                "<svrid>" + quote.msgSvrId + "</svrid>" +
-                "<fromusr>" + talker + "</fromusr>" +
-                "<chatusr>" + selfWxId + "</chatusr>" +
-                "<displayname>微信用户</displayname>" +
-                "<content>" + escape(quote.content) + "</content>" +
-                "<msgsource>" + escape(innerSource) + "</msgsource>" +
-                "<createtime>" + (quote.createTime / 1000) + "</createtime>"
-        } else {
-            "<displayname>微信用户</displayname>"
-        }
-        return "<msg><appmsg appid=\"\" sdkver=\"0\">" +
+    /** type 57 空壳引用，保留卡片外观。 */
+    private fun buildShellXml(title: String): String =
+        "<msg><appmsg appid=\"\" sdkver=\"0\">" +
             "<title>" + escape(title) + "</title>" +
             "<action>view</action><type>57</type><showtype>0</showtype>" +
-            "<refermsg>" + refer + "</refermsg>" +
+            "<refermsg><displayname>微信用户</displayname></refermsg>" +
             "</appmsg></msg>"
-    }
 
     private fun escape(value: String): String = value
         .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         .replace("\"", "&quot;").replace("'", "&apos;")
-
-    private fun currentTalker(): String =
-        runCatching { WeChatApis.chatPage()?.currentTalker().orEmpty().trim() }.getOrDefault("")
 
     // ================= 入库注入（保留：待验证 refermsg 方案后可清理） =================
 
@@ -234,7 +196,10 @@ class HiddenAtAllFeature : BaseFeature() {
 
     private fun injectNodes(message: Any, item: PendingAt) {
         val atList = "<atuserlist><![CDATA[" + item.wxids + "]]></atuserlist>"
-        val extra = ""
+        // silence=0（非静默）、tmp_node 在白名单内；notifystyleflag 不在白名单，写了也会被丢
+        val extra = "<silence>0</silence>" +
+            "<membercount>" + item.memberCount + "</membercount>" +
+            "<tmp_node><publisher-id></publisher-id></tmp_node>"
         val source = readMsgSource(message)
         val merged = when {
             source.isBlank() -> "<msgsource>$atList$extra</msgsource>"
