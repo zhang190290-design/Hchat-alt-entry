@@ -38,7 +38,9 @@ class HiddenAtAllFeature : BaseFeature() {
         val talker: String,
         val wxids: String,
         val memberCount: Int,
-        val expireAt: Long
+        val expireAt: Long,
+        @Volatile var injected: Boolean = false,
+        @Volatile var guardUntil: Long = 0L
     )
 
     @Volatile
@@ -150,11 +152,14 @@ class HiddenAtAllFeature : BaseFeature() {
                     }
                     if (talker != item.talker) return
 
-                    pending = null
                     val before = readMsgSource(message)
                     injectAtUserList(message, item, mergeNode)
                     val after = readMsgSource(message)
-                    log("注入结果 atUsers=${after.contains("<atuserlist>")} beforeLen=${before.length} afterLen=${after.length}")
+                    item.injected = true
+                    item.guardUntil = System.currentTimeMillis() + GUARD_WINDOW_MS
+                    log("注入结果 atUsers=${after.contains("<atuserlist>")} beforeLen=${before.length} afterLen=${after.length} 进入守护期")
+
+                    // 入库 hook 只消费一次注入；pending 保留到守护期结束由守护 hook 清理
                 }
             })
             installed = true
@@ -170,6 +175,49 @@ class HiddenAtAllFeature : BaseFeature() {
      * 出网验证：hook setMsgSource，组包前写入的 msgsource 会经过这里。
      * 只在内容含 atuserlist 时打印，用来确认注入是否真的进了上行请求。
      */
+    /**
+     * msgsource 守护：微信在本体入库后会多次重写 msgsource（eggSeed/pua/组包），
+     * 每次都可能把 atuserlist 冲掉。这里在每次写入前检查并补全，
+     * 保证最终组包用的值一定带 atuserlist。
+     */
+    private fun installMsgSourceGuard(loader: ClassLoader): Boolean {
+        val clazz = runCatching { KavaReflector.loadClass(MSG_INFO_CLASS, loader) }.getOrNull() ?: return false
+        val setter = runCatching {
+            clazz.declaredMethods.firstOrNull {
+                it.name == "r3" && it.parameterCount == 1 &&
+                    it.parameterTypes[0] == java.lang.String::class.java
+            }
+        }.getOrNull() ?: return false
+        return runCatching {
+            HookRegistry.get().hook(setter, object : HookCallback {
+                override fun before(param: HookParam) {
+                    val item = pending ?: return
+                    if (!item.injected) return
+                    if (System.currentTimeMillis() > item.guardUntil) {
+                        pending = null
+                        log("守护期结束，清理令牌")
+                        return
+                    }
+                    val value = param.args?.getOrNull(0) as? String ?: return
+                    if (value.contains("atuserlist")) return
+                    val node = "<atuserlist><![CDATA[" + item.wxids + "]]></atuserlist>"
+                    val patched = when {
+                        value.contains("</msgsource>") -> value.replace("</msgsource>", node + "</msgsource>")
+                        value.contains("<msgsource>") -> "<msgsource>" + node + "</msgsource>"
+                        else -> "<msgsource>" + node + "</msgsource>"
+                    }
+                    param.args[0] = patched
+                    log("守护补全 atuserlist 原长=${value.length} 新长=${patched.length}")
+                }
+            })
+            log("msgsource 守护已安装")
+            true
+        }.getOrElse {
+            logError("守护安装失败", it)
+            false
+        }
+    }
+
     /**
      * 出网验证：hook 发送请求的组装入口 jz1.g#l(q61.s1)。
      * 构造器 hook 在 LSPosed 下不稳定（只捕到 0 参那次），改 hook 普通方法。
@@ -213,6 +261,7 @@ class HiddenAtAllFeature : BaseFeature() {
             })
             log("出网监控已安装 ${target.declaringClass?.simpleName}#${target.name}")
             installMsgSourceSetterHook(loader)
+            installMsgSourceGuard(loader)
             true
         }.getOrElse {
             logError("出网监控安装失败", it)
@@ -358,6 +407,8 @@ class HiddenAtAllFeature : BaseFeature() {
         /** 微信消息类型：文本。WeKit 的注入只对文本生效。 */
         private const val TYPE_TEXT = 1
         private const val PENDING_TTL_MS = 10_000L
+        /** 注入成功后的守护窗口：期间每次写 msgsource 都补全 atuserlist */
+        private const val GUARD_WINDOW_MS = 8_000L
         private const val INSERT_LOG_STRING = "Error insert message msg:%s talker:%s"
         /** 8.0.80 的发送组装器（内部 new q61.s0 NetSceneSendMsg） */
         private const val SEND_MSG_CLASS = "jz1.g"
