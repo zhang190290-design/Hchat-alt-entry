@@ -168,7 +168,7 @@ class HiddenAtAllFeature : BaseFeature() {
     private fun currentTalker(): String =
         runCatching { WeChatApis.chatPage()?.currentTalker().orEmpty().trim() }.getOrDefault("")
 
- =================
+    // ================= 入库注入（保留：待验证 refermsg 方案后可清理） =================
 
     private fun installInsertHook(context: FeatureContext): Boolean {
         val loader = runCatching { context.hostClassLoader() }.getOrNull() ?: return false
