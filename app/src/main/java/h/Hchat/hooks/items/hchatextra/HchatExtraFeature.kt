@@ -626,16 +626,78 @@ private class HchatExtraHooker(
 
     private fun showRawMessageDetails(context: Context, details: MessageDetails) {
         val text = buildString {
-            append("类型: ").append(details.type).append('\n')
+            append("=== 消息本体 ===\n")
+            append("type: ").append(details.type).append('\n')
             append("msgId: ").append(details.id).append('\n')
             append("msgSvrId: ").append(details.serverId).append('\n')
             append("createTime: ").append(details.createTime).append('\n')
             append("talker: ").append(details.talker).append('\n')
             append("sender: ").append(details.sender).append('\n')
             append("isSend: ").append(if (details.isSelf) 1 else 0).append('\n')
+            append("nativeClass: ").append(details.nativeClassName).append('\n')
             append("\ncontent:\n").append(details.content).append('\n')
             append("\nmsgSource:\n").append(details.msgSource).append('\n')
-            append("\natuserlist:\n").append(details.atUserList).append('\n')
+            append("\natuserlist: ").append(details.atUserList.ifBlank { "(空)" }).append('\n')
+
+            val refer = details.refer
+            if (refer == null) {
+                if (details.type == 57) {
+                    append("\n=== 引用体 refermsg ===\n")
+                    append("未解析到 <refermsg>（type 57 但 content 里没有引用体）\n")
+                }
+            } else {
+                append("\n=== 引用体 refermsg（原始 XML）===\n")
+                append(refer.rawXml).append('\n')
+
+                append("\n=== refermsg 解析字段（按文档顺序，未识别字段也会列出）===\n")
+                if (refer.fields.isEmpty()) {
+                    append("  (无可解析子节点)\n")
+                } else {
+                    refer.fields.forEach { field ->
+                        append("  ").append(field.name).append(" = ").append(field.value).append('\n')
+                    }
+                }
+
+                append("\n=== refermsg.content 反转义后 ===\n")
+                append(refer.innerXml.ifBlank { "(空)" }).append('\n')
+
+                append("\n=== 被引用原消息 ===\n")
+                append("查询条件: talker=").append(details.talker)
+                    .append(" svrid=").append(refer.svrid).append('\n')
+                val original = lookupReferencedMessage(details.talker, refer.svrid)
+                if (original == null) {
+                    append("结果: 未找到（当前会话数据库里没有该 svrid 的消息）\n")
+                } else {
+                    append("结果: 已找到\n")
+                    append("type: ").append(original.type).append('\n')
+                    append("msgSvrId: ").append(original.msgSvrId).append('\n')
+                    append("createTime: ").append(original.createTime).append('\n')
+                    append("sender: ").append(senderOf(original.talker, original.content)).append('\n')
+                    append("isSend: ").append(original.isSend).append('\n')
+                    append("\n原消息 content:\n").append(original.content).append('\n')
+                    append("\n原消息 msgSource:\n").append(original.msgSource).append('\n')
+                    append("\n原消息 atuserlist: ")
+                        .append(atUserList(original.msgSource, original.content).ifBlank { "(空)" }).append('\n')
+                }
+
+                append("\n=== @ 归属判定 ===\n")
+                val ownAt = details.atUserList
+                val sourceAt = original?.let { atUserList(it.msgSource, it.content) }.orEmpty()
+                append("本消息 atuserlist: ").append(ownAt.ifBlank { "(空)" }).append('\n')
+                append("原消息 atuserlist: ")
+                    .append(if (original == null) "(原消息未找到，无法判定)" else sourceAt.ifBlank { "(空)" })
+                    .append('\n')
+                append("结论: ").append(
+                    when {
+                        original == null && ownAt.isNotBlank() -> "仅能确认本消息自身携带 @（原消息未找到）"
+                        original == null -> "本消息未携带 @，原消息未找到无法判定"
+                        ownAt.isNotBlank() && sourceAt.isNotBlank() -> "本消息与引用的原消息都携带 @"
+                        ownAt.isNotBlank() -> "仅本消息自身携带 @"
+                        sourceAt.isNotBlank() -> "仅引用的原消息携带 @"
+                        else -> "两者都没有 @"
+                    }
+                ).append('\n')
+            }
         }
         val body = TextView(context).apply {
             setTextIsSelectable(true)
@@ -649,6 +711,14 @@ private class HchatExtraHooker(
             .setView(scroll)
             .setPositiveButton("关闭", null)
             .show()
+    }
+
+    /** 只读查询被引用的原消息；查不到返回 null，由展示层写「未找到」。 */
+    private fun lookupReferencedMessage(talker: String, svrid: Long): WeChatMessage? {
+        if (talker.isBlank() || svrid <= 0L) return null
+        return runCatching { WeChatApis.messageStore()?.getMessageBySvrId(talker, svrid) }
+            .onFailure { logger("查询被引用原消息失败 svrid=$svrid", it) }
+            .getOrNull()
     }
 
     private fun captureMessageDetailsBindState(args: Array<Any?>?): MessageDetailsBindState {
@@ -2060,7 +2130,8 @@ private class HchatExtraHooker(
             createTime = createTime,
             isSelf = (parseInt(readMessageValue(message, "isSend", "field_isSend", "isSend"))
                 ?: parseInt(readMessageValue(message, "getIsSend", "field_isSend", "isSend"))
-                ?: readInt(message, "field_isSend", "isSend")) == 1
+                ?: readInt(message, "field_isSend", "isSend")) == 1,
+            refer = if (includeContent) MessageDetailsRefer.parse(content) else null
         )
     }
 
@@ -3278,5 +3349,6 @@ private data class MessageDetails(
     val atUserList: String,
     val nativeClassName: String,
     val createTime: Long,
-    val isSelf: Boolean
+    val isSelf: Boolean,
+    val refer: ReferInfo? = null
 )
