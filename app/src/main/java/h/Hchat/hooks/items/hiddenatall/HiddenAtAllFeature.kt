@@ -210,9 +210,50 @@ class HiddenAtAllFeature : BaseFeature() {
                 }
             })
             log("出网监控已安装 ${target.declaringClass?.simpleName}#${target.name}")
+            installMsgSourceSetterHook(loader)
             true
         }.getOrElse {
             logError("出网监控安装失败", it)
+            false
+        }
+    }
+
+    /**
+     * 全量抓取：hook MsgInfo.setMsgSource(f9#r3)，任何写 msgsource 的路径都会经过这里。
+     * 只在内容含 atuserlist 时打印，并附调用栈，用来定位真正的发送类。
+     */
+    private fun installMsgSourceSetterHook(loader: ClassLoader): Boolean {
+        val clazz = runCatching { KavaReflector.loadClass(MSG_INFO_CLASS, loader) }.getOrNull()
+        if (clazz == null) {
+            logError("未找到 $MSG_INFO_CLASS", null)
+            return false
+        }
+        val setter = runCatching {
+            clazz.declaredMethods.firstOrNull {
+                it.name == "r3" && it.parameterCount == 1 &&
+                    it.parameterTypes[0] == java.lang.String::class.java
+            }
+        }.getOrNull()
+        if (setter == null) {
+            logError("未找到 f9#r3(String)", null)
+            return false
+        }
+        return runCatching {
+            HookRegistry.get().hook(setter, object : HookCallback {
+                override fun after(param: HookParam) {
+                    val value = param.args?.getOrNull(0) as? String ?: return
+                    if (!value.contains("atuserlist")) return
+                    log("msgsource写入 ${value.take(240)}")
+                    val frames = Throwable().stackTrace
+                        .drop(1).take(14)
+                        .joinToString(" <- ") { it.className.substringAfterLast('.') + "#" + it.methodName }
+                    log("调用栈 $frames")
+                }
+            })
+            log("msgsource setter 监控已安装")
+            true
+        }.getOrElse {
+            logError("setter 监控安装失败", it)
             false
         }
     }
@@ -318,6 +359,8 @@ class HiddenAtAllFeature : BaseFeature() {
         private const val INSERT_LOG_STRING = "Error insert message msg:%s talker:%s"
         /** 8.0.80 的发送组装器（内部 new q61.s0 NetSceneSendMsg） */
         private const val SEND_MSG_CLASS = "jz1.g"
+        /** 消息对象 com.tencent.mm.storage.f9（含 setMsgSource r3） */
+        private const val MSG_INFO_CLASS = "com.tencent.mm.storage.f9"
         private const val ALNODE_REGEX_STRING = "(?s)<alnode[^>]*>.*?</alnode>"
         private const val TAG = "[Hchat:HiddenAtAll]"
 
