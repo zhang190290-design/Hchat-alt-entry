@@ -95,7 +95,8 @@ class HiddenAtAllFeature : BaseFeature() {
         val members = room?.memberIds
             ?.asSequence()
             ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() && it != "weixin" && it != "filehelper" }
+            // 排除自己：与手动 @ 成功的 atuserlist 逐字节一致（只有对方）
+            ?.filter { it.isNotEmpty() && it != self && it != "weixin" && it != "filehelper" }
             ?.distinct()
             ?.take(MAX_AT_USERS)
             ?.toList()
