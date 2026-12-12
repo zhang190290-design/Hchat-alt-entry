@@ -67,6 +67,7 @@ class HiddenAtAllFeature : BaseFeature() {
             ok
         }
         scheduleHookInstall(context)
+        DexInstallScheduler.schedule("$ID:send_monitor", "出网 msgsource 监控") { installSendMonitor(context) }
         subscribe(Events.DexReady::class.java) { scheduleHookInstall(context) }
     }
 
@@ -161,6 +162,58 @@ class HiddenAtAllFeature : BaseFeature() {
             logError("hook 入库方法失败", it)
             false
         }
+    }
+
+    /**
+     * 出网验证：hook setMsgSource，组包前写入的 msgsource 会经过这里。
+     * 只在内容含 atuserlist 时打印，用来确认注入是否真的进了上行请求。
+     */
+    private fun installSendMonitor(context: FeatureContext): Boolean {
+        val loader = runCatching { context.hostClassLoader() }.getOrNull() ?: return false
+        val dexKit = runCatching { context.dexKitBridge() }.getOrNull() ?: return false
+        val setter = runCatching {
+            val find = FindMethod()
+            find.matcher(
+                MethodMatcher().apply {
+                    usingStrings(listOf("NetSceneSendMsg:MsgSource:%s"))
+                    paramCount(6)
+                }
+            )
+            dexKit.findMethod(find)
+                .asSequence()
+                .mapNotNull { data -> runCatching { data.getMethodInstance(loader) }.getOrNull() }
+                .toList()
+        }.getOrNull().orEmpty()
+        if (setter.isEmpty()) {
+            logError("未定位到 NetSceneSendMsg 构造器，无法验证出网", null)
+            return false
+        }
+        var hooked = 0
+        setter.forEach { ctor ->
+            val ok = runCatching {
+                HookRegistry.get().hook(ctor, object : HookCallback {
+                    override fun before(param: HookParam) {
+                        val args = param.args ?: return
+                        val flagIdx = 3
+                        val extra = args.getOrNull(4)
+                        val sourceArg = args.getOrNull(5) as? String
+                        val extraDesc = when (extra) {
+                            is Map<*, *> -> extra.entries.joinToString(",") { "${it.key}=${(it.value as? String)?.take(40)}" }
+                            null -> "null"
+                            else -> extra.javaClass.simpleName
+                        }
+                        log(
+                            "出网构造 talker=${args.getOrNull(0)} flag=${args.getOrNull(flagIdx)} " +
+                                "extra=[$extraDesc] msgSourceArg=${sourceArg?.take(160)}"
+                        )
+                    }
+                })
+                true
+            }.getOrDefault(false)
+            if (ok) hooked++
+        }
+        log("出网监控已安装 ctor=$hooked/${setter.size}")
+        return hooked > 0
     }
 
     /** 与 WeKit 一致：只注入 atuserlist，一个节点都不多写。 */
