@@ -125,7 +125,7 @@ class HiddenAtAllFeature : BaseFeature() {
         }
         val mergeNode = locateMergeMsgSourceNode(dexKit, loader)
         log("入库方法=${insert.declaringClass?.name}#${insert.name} 参数=${insert.parameterCount} 节点合并=${mergeNode != null}")
-        runCatching {
+        return runCatching {
             HookRegistry.get().hook(insert, object : HookCallback {
                 override fun before(param: HookParam) {
                     val item = pending ?: return

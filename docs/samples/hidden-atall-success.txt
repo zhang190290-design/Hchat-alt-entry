@@ -1,0 +1,69 @@
+# 隐蔽@全体 成功案例样本（2026-12-12 用户提供，微信 8.0.80）
+
+## 消息 1（被引用的原始消息，发送者 fangyuyi）
+type: 822083633
+msgId: 0
+msgSvrId: 6237640867931449907
+createTime: 1796819775000
+talker: 43788657788@chatroom
+sender: fangyuyi
+isSend: 0
+
+content: type 57 appmsg, title="趁着非总封号,等我来艾特全体,看还有多少活人"
+  <refermsg><displayname>微信用户</displayname></refermsg>
+
+msgSource: （空）
+atuserlist: （空）
+
+## 消息 2（引用消息1，发送者 wxid_7695996953612）
+type: 822083633
+msgId: 0
+msgSvrId: 5397897254507520176
+createTime: 1796819823000
+talker: 43788657788@chatroom
+sender: wxid_7695996953612
+isSend: 0
+
+content: type 57 appmsg, title="这位"
+  <refermsg>
+    <type>49</type>
+    <svrid>6237640867931449907</svrid>          ← 消息1的 msgSvrId
+    <fromusr>43788657788@chatroom</fromusr>
+    <chatusr>fangyuyi</chatusr>
+    <displayname>施主,请问你是来搞笑的吗!</displayname>
+    <content>（消息1的完整XML，转义）</content>
+    <msgsource>
+      <msgsource>
+        <atuserlist><![CDATA[178个wxid]]></atuserlist>
+        <sec_msg_node>
+          <uuid>b27ad5790cdd74ccf3dc1c3e052cef7f_</uuid>
+          <risk-file-flag /><risk-file-md5-list />
+        </sec_msg_node>
+        <silence>1</silence>
+        <membercount>178</membercount>
+        <notifystyleflag>1</notifystyleflag>
+        <signature>N0_V1_dsmaLUCS|v1_qxEkBa3H</signature>
+        <tmp_node><publisher-id></publisher-id></tmp_node>
+      </msgsource>
+    </msgsource>
+    <createtime>1796819775</createtime>
+  </refermsg>
+
+msgSource:（外层）
+  <msgsource>
+    <alnode><fr>4</fr></alnode>
+    <sec_msg_node><uuid>b27ad5790cdd74ccf3dc1c3e052cef7f_</uuid></sec_msg_node>
+    <silence>1</silence>
+    <membercount>178</membercount>
+    <signature>N0_V1_/rMelCGC|v1_KkCtBxs4</signature>
+    <tmp_node><publisher-id></publisher-id></tmp_node>
+  </msgsource>
+
+atuserlist:（外层为空）
+
+## 关键常量
+- type 822083633 = 0x31000031 = (49 << 24) | 49  → appmsg(49) 的群聊标志编码
+- uuid: b27ad5790cdd74ccf3dc1c3e052cef7f_
+- signature 两条不同：
+    引用块内 : N0_V1_dsmaLUCS|v1_qxEkBa3H
+    外层消息 : N0_V1_/rMelCGC|v1_KkCtBxs4
