@@ -137,7 +137,8 @@ class HiddenAtAllFeature : BaseFeature() {
                     val isSend = readIntField(message, "field_isSend")
                     val type = readIntField(message, "field_type")
                     val talker = readStringField(message, "field_talker")
-                    log("入库拦截 isSend=$isSend type=$type talker=$talker 期望=${item.talker}")
+                    val content = readStringField(message, "field_content")
+                    log("入库拦截 isSend=$isSend type=$type talker=$talker 期望=${item.talker} content=${content.take(24)}")
 
                     // 严格只处理自己发出的文本消息
                     if (isSend != 1) return
@@ -259,7 +260,7 @@ class HiddenAtAllFeature : BaseFeature() {
         const val MAX_AT_USERS = 200
         /** 微信消息类型：文本。WeKit 的注入只对文本生效。 */
         private const val TYPE_TEXT = 1
-        private const val PENDING_TTL_MS = 60_000L
+        private const val PENDING_TTL_MS = 10_000L
         private const val INSERT_LOG_STRING = "Error insert message msg:%s talker:%s"
         private const val ALNODE_REGEX_STRING = "(?s)<alnode[^>]*>.*?</alnode>"
         private const val TAG = "[Hchat:HiddenAtAll]"
