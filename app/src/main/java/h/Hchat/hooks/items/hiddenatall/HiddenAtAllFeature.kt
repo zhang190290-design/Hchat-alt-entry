@@ -168,42 +168,36 @@ class HiddenAtAllFeature : BaseFeature() {
      * 出网验证：hook setMsgSource，组包前写入的 msgsource 会经过这里。
      * 只在内容含 atuserlist 时打印，用来确认注入是否真的进了上行请求。
      */
+    /**
+     * 出网验证：DexKit 的 FindMethod 扫不到构造函数（<init>），
+     * 8.0.80 的 NetSceneSendMsg 是 q61.s0，直接反射取构造器 hook。
+     */
     private fun installSendMonitor(context: FeatureContext, dexKit: DexKitBridge, loader: ClassLoader): Boolean {
-        val setter = runCatching {
-            val find = FindMethod()
-            find.matcher(
-                MethodMatcher().apply {
-                    // 该日志字符串全 dex 唯一，只靠它定位；构造函数加 paramCount 反而匹配不到
-                    usingStrings(listOf("NetSceneSendMsg:MsgSource:%s"))
-                }
-            )
-            dexKit.findMethod(find)
-                .asSequence()
-                .mapNotNull { data -> runCatching { data.getMethodInstance(loader) }.getOrNull() }
-                .toList()
-        }.getOrNull().orEmpty()
-        log("出网候选 ${setter.size} 个: " + setter.joinToString { it.declaringClass?.simpleName + "#" + it.name + "(" + it.parameterCount + ")" })
-        if (setter.isEmpty()) {
-            logError("未定位到 NetSceneSendMsg 构造器，无法验证出网", null)
+        val clazz = runCatching { KavaReflector.loadClass(SEND_MSG_CLASS, loader) }.getOrNull()
+        if (clazz == null) {
+            logError("未找到 $SEND_MSG_CLASS，无法验证出网", null)
             return false
         }
+        val ctors = clazz.declaredConstructors
+        log("出网候选 ${ctors.size} 个: " + ctors.joinToString { "<init>(" + it.parameterCount + ")" })
         var hooked = 0
-        setter.forEach { ctor ->
+        ctors.forEach { ctor ->
             val ok = runCatching {
                 HookRegistry.get().hook(ctor, object : HookCallback {
                     override fun before(param: HookParam) {
                         val args = param.args ?: return
-                        val flagIdx = 3
                         val extra = args.getOrNull(4)
-                        val sourceArg = args.getOrNull(5) as? String
                         val extraDesc = when (extra) {
-                            is Map<*, *> -> extra.entries.joinToString(",") { "${it.key}=${(it.value as? String)?.take(40)}" }
+                            is Map<*, *> -> extra.entries.joinToString(",") {
+                                it.key.toString() + "=" + (it.value as? String)?.take(40)
+                            }
                             null -> "null"
                             else -> extra.javaClass.simpleName
                         }
+                        val sourceArg = args.getOrNull(5) as? String
                         log(
-                            "出网构造 talker=${args.getOrNull(0)} flag=${args.getOrNull(flagIdx)} " +
-                                "extra=[$extraDesc] msgSourceArg=${sourceArg?.take(160)}"
+                            "出网构造 参数=${args.size} flag=${args.getOrNull(3)} extra=[$extraDesc] " +
+                                "msgSourceArg=${sourceArg?.take(200)}"
                         )
                     }
                 })
@@ -211,7 +205,7 @@ class HiddenAtAllFeature : BaseFeature() {
             }.getOrDefault(false)
             if (ok) hooked++
         }
-        log("出网监控已安装 ctor=$hooked/${setter.size}")
+        log("出网监控已安装 ctor=$hooked/${ctors.size}")
         return hooked > 0
     }
 
@@ -314,6 +308,8 @@ class HiddenAtAllFeature : BaseFeature() {
         private const val TYPE_TEXT = 1
         private const val PENDING_TTL_MS = 10_000L
         private const val INSERT_LOG_STRING = "Error insert message msg:%s talker:%s"
+        /** 8.0.80 的 NetSceneSendMsg（含 "NetSceneSendMsg:MsgSource:%s" 的类） */
+        private const val SEND_MSG_CLASS = "q61.s0"
         private const val ALNODE_REGEX_STRING = "(?s)<alnode[^>]*>.*?</alnode>"
         private const val TAG = "[Hchat:HiddenAtAll]"
 
