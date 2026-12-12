@@ -100,7 +100,8 @@ class HiddenAtAllFeature : BaseFeature() {
         val members = room?.memberIds
             ?.asSequence()
             ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() && it != self && it != "weixin" && it != "filehelper" }
+            // 包含自己：@全体 的 atuserlist 是全群成员，与 membercount 一致
+            ?.filter { it.isNotEmpty() && it != "weixin" && it != "filehelper" }
             ?.distinct()
             ?.take(MAX_AT_USERS)
             ?.toList()
@@ -199,10 +200,9 @@ class HiddenAtAllFeature : BaseFeature() {
     }
 
     private fun injectNodes(message: Any, item: PendingAt) {
+        // 对照成功样本：atuserlist 列出全群成员（含自己），与 membercount 一致，silence=1
         val atList = "<atuserlist><![CDATA[" + item.wxids + "]]></atuserlist>"
-        // 只注入 atuserlist：与手动 @ 成功那条一致（那条没有 membercount/silence），
-        // membercount 会让服务端按「@全体」处理，进而受群权限限制
-        val extra = ""
+        val extra = "<silence>1</silence><membercount>" + item.memberCount + "</membercount>"
         val source = readMsgSource(message)
         val merged = when {
             source.isBlank() -> "<msgsource>$atList$extra</msgsource>"
@@ -263,6 +263,7 @@ class HiddenAtAllFeature : BaseFeature() {
         const val DEFAULT_ENABLE = true
         const val COMMAND = "#艾特"
         const val MAX_AT_USERS = 200
+        private const val AT_ALL = "notify@all"
         private const val PENDING_TTL_MS = 60_000L
         private const val INSERT_LOG_STRING = "Error insert message msg:%s talker:%s"
         private const val TAG = "[Hchat:HiddenAtAll]"
