@@ -39,6 +39,7 @@ class HiddenAtAllFeature : BaseFeature() {
     private data class PendingAt(
         val talker: String,
         val wxids: String,
+        val memberCount: Int,
         val expireAt: Long
     )
 
@@ -107,7 +108,7 @@ class HiddenAtAllFeature : BaseFeature() {
         }
         val total = room?.memberIds?.size ?: members.size
         // 先挂 pending，再发消息；入库 hook 命中这条 type57 时注入
-        pending = PendingAt(talker, members.joinToString(","), System.currentTimeMillis() + PENDING_TTL_MS)
+        pending = PendingAt(talker, members.joinToString(","), total, System.currentTimeMillis() + PENDING_TTL_MS)
         val xml = buildShellXml(content)
         log("发送隐蔽@ talker=$talker 人数=${members.size} 群人数=$total")
         val sent = runCatching { WeChatApis.messages()?.sendXml(talker, xml) == true }.getOrDefault(false)
@@ -195,8 +196,7 @@ class HiddenAtAllFeature : BaseFeature() {
 
     private fun injectNodes(message: Any, item: PendingAt) {
         val atList = "<atuserlist><![CDATA[" + item.wxids + "]]></atuserlist>"
-        val extra = "<silence>1</silence><membercount>" + item.wxids.split(',').size + "</membercount>" +
-            "<notifystyleflag>1</notifystyleflag>"
+        val extra = "<silence>1</silence><membercount>" + item.memberCount + "</membercount>"
         val source = readMsgSource(message)
         val merged = when {
             source.isBlank() -> "<msgsource>$atList$extra</msgsource>"
