@@ -107,28 +107,19 @@ class HiddenAtAllFeature : BaseFeature() {
             return true
         }
         val total = room?.memberIds?.size ?: members.size
-        // 先挂 pending，再发消息；入库 hook 命中这条 type57 时注入
-        pending = PendingAt(talker, members.joinToString(","), total, System.currentTimeMillis() + PENDING_TTL_MS)
-        val xml = buildShellXml(content)
+        // 只注入 atuserlist：原生 @ 的 msgsource 就是 atuserlist + eggSeed + pua，
+        // 没有 silence / membercount，加了反而可能被当作静默处理
+        val nodes = HashMap<String, String>().apply {
+            put("atuserlist", "<![CDATA[" + members.joinToString(",") + "]]>")
+        }
         log("发送隐蔽@ talker=$talker 人数=${members.size} 群人数=$total")
-        val sent = runCatching { WeChatApis.messages()?.sendXml(talker, xml) == true }.getOrDefault(false)
-        if (!sent) pending = null
+        val sent = runCatching {
+            WeChatApis.messages()?.sendTextWithMsgSourceNodes(talker, content, nodes) == true
+        }.getOrDefault(false)
         toast(context, if (sent) "已发送隐蔽@（${members.size}人）" else "发送失败，见日志")
         log("发送结果 sent=$sent")
         return true
     }
-
-    /** type 57 空壳引用：refermsg 只放 displayname 占位，不显示引用框。 */
-    private fun buildShellXml(title: String): String =
-        "<msg><appmsg appid=\"\" sdkver=\"0\">" +
-            "<title>" + escape(title) + "</title>" +
-            "<action>view</action><type>57</type><showtype>0</showtype>" +
-            "<refermsg><displayname>微信用户</displayname></refermsg>" +
-            "</appmsg></msg>"
-
-    private fun escape(value: String): String = value
-        .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        .replace("\"", "&quot;").replace("'", "&apos;")
 
     // ================= 入库注入 =================
 
