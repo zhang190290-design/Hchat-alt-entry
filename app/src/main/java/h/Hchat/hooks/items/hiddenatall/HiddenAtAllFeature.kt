@@ -279,17 +279,31 @@ class HiddenAtAllFeature : BaseFeature() {
     }
 
     private fun injectAtUserList(message: Any, item: PendingAt, mergeNode: Method?) {
-        val atNode = "<atuserlist><![CDATA[${item.wxids}]]></atuserlist>"
-        val node = if (item.silent) {
-            // 静默 + 安全消息标记：附在 atuserlist 后面一起合并
-            atNode +
-                "<silence>1</silence>" +
+        // 静默模式：整体重写 msgsource，字段顺序与参照消息完全一致
+        // （mergeNode 会重排节点，把 atuserlist 挪到最后，所以这里走字段直写）
+        if (item.silent) {
+            val count = item.wxids.split(',').count { it.isNotBlank() }
+            val source = "<msgsource>" +
+                "<atuserlist><![CDATA[" + item.wxids + "]]></atuserlist>" +
                 "<sec_msg_node><uuid>" + silentUuid() + "</uuid>" +
                 "<risk-file-flag /><risk-file-md5-list /></sec_msg_node>" +
-                "<membercount>" + item.wxids.split(',').size + "</membercount>"
-        } else {
-            atNode
+                "<silence>1</silence>" +
+                "<membercount>" + count + "</membercount>" +
+                "<notifystyleflag>1</notifystyleflag>" +
+                "<signature>" + silentSignature() + "</signature>" +
+                "</msgsource>"
+            val field = runCatching { KavaReflector.findFieldRecursive(message.javaClass, "G") }.getOrNull()
+            if (field == null) {
+                logError("静默注入失败：未找到 msgsource 字段", null)
+                return
+            }
+            runCatching { field.set(message, source) }
+                .onSuccess { log("静默 msgsource 已写入 人数=$count 长度=${source.length}") }
+                .onFailure { logError("静默 msgsource 写入失败", it) }
+            return
         }
+
+        val node = "<atuserlist><![CDATA[${item.wxids}]]></atuserlist>"
         if (mergeNode != null) {
             val ok = runCatching { mergeNode.invoke(null, message, node, false) }.isSuccess
             if (ok) {
@@ -314,6 +328,13 @@ class HiddenAtAllFeature : BaseFeature() {
         runCatching { field.set(message, merged) }
             .onSuccess { log("已通过字段写入注入 atuserlist 人数=${item.wxids.split(',').size}") }
             .onFailure { logError("字段写入失败", it) }
+    }
+
+    /** 模仿参照消息的签名格式：N0_V1_<随机8位>|v1_<随机8位>。 */
+    private fun silentSignature(): String {
+        val chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        fun rand(n: Int) = (1..n).map { chars.random() }.joinToString("")
+        return "N0_V1_" + rand(8) + "|v1_" + rand(8)
     }
 
     private fun silentUuid(): String =
