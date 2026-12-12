@@ -210,6 +210,9 @@ class HiddenAtAllFeature : BaseFeature() {
         log("写入 msgsource ok=$ok 节点=$extra")
     }
 
+    private fun currentTalker(): String =
+        runCatching { WeChatApis.chatPage()?.currentTalker().orEmpty().trim() }.getOrDefault("")
+
     private fun readIntField(target: Any, name: String): Int {
         val field = KavaReflector.findFieldRecursive(target.javaClass, name) ?: return -1
         return runCatching { (field.get(target) as? Number)?.toInt() ?: -1 }.getOrDefault(-1)
