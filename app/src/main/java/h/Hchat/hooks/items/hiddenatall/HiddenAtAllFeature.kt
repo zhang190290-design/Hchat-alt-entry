@@ -173,8 +173,8 @@ class HiddenAtAllFeature : BaseFeature() {
             val find = FindMethod()
             find.matcher(
                 MethodMatcher().apply {
+                    // 该日志字符串全 dex 唯一，只靠它定位；构造函数加 paramCount 反而匹配不到
                     usingStrings(listOf("NetSceneSendMsg:MsgSource:%s"))
-                    paramCount(6)
                 }
             )
             dexKit.findMethod(find)
@@ -182,6 +182,7 @@ class HiddenAtAllFeature : BaseFeature() {
                 .mapNotNull { data -> runCatching { data.getMethodInstance(loader) }.getOrNull() }
                 .toList()
         }.getOrNull().orEmpty()
+        log("出网候选 ${setter.size} 个: " + setter.joinToString { it.declaringClass?.simpleName + "#" + it.name + "(" + it.parameterCount + ")" })
         if (setter.isEmpty()) {
             logError("未定位到 NetSceneSendMsg 构造器，无法验证出网", null)
             return false
