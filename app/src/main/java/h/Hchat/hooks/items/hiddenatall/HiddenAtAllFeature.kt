@@ -123,13 +123,57 @@ class HiddenAtAllFeature : BaseFeature() {
         return true
     }
 
-    /** type 57 空壳引用，保留卡片外观。 */
-    private fun buildShellXml(title: String): String =
-        "<msg><appmsg appid=\"\" sdkver=\"0\">" +
-            "<title>" + escape(title) + "</title>" +
+    /**
+     * 按成功样本的结构生成完整 appmsg 模板（节点齐全但值为空），
+     * 只替换 title；refermsg 保留空壳。
+     */
+    private fun buildShellXml(title: String): String {
+        val t = escape(title)
+        return "<msg><appmsg appid=\"\" sdkver=\"0\">" +
+            "<title>" + t + "</title>" +
+            "<des /><username />" +
             "<action>view</action><type>57</type><showtype>0</showtype>" +
+            "<content /><msgcontent /><url /><lowurl />" +
+            "<forwardflag>0</forwardflag><dataurl /><lowdataurl /><contentattr>0</contentattr>" +
+            "<streamvideo><streamvideourl /><streamvideototaltime>0</streamvideototaltime>" +
+            "<streamvideotitle /><streamvideowording /><streamvideoweburl />" +
+            "<streamvideothumburl /><streamvideoaduxinfo /><streamvideopublishid /></streamvideo>" +
+            "<canvasPageItem><canvasPageXml><![CDATA[]]></canvasPageXml></canvasPageItem>" +
             "<refermsg><displayname>微信用户</displayname></refermsg>" +
-            "</appmsg></msg>"
+            "<appattach><totallen>0</totallen><attachid /><cdnattachurl />" +
+            "<emoticonmd5></emoticonmd5><aeskey></aeskey><fileext />" +
+            "<islargefilemsg>0</islargefilemsg><filename /></appattach>" +
+            "<extinfo /><androidsource>0</androidsource><thumburl /><mediatagname />" +
+            "<messageaction><![CDATA[]]></messageaction><messageext><![CDATA[]]></messageext>" +
+            "<emoticongift><packageflag>0</packageflag><packageid /></emoticongift>" +
+            "<emoticonshared><packageflag>0</packageflag><packageid /></emoticonshared>" +
+            "<designershared><designeruin>0</designeruin><designername>null</designername>" +
+            "<designerrediretcturl><![CDATA[null]]></designerrediretcturl></designershared>" +
+            "<emotionpageshared><tid>0</tid><title /><desc />" +
+            "<iconUrl><![CDATA[null]]></iconUrl><secondUrl /><pageType>0</pageType>" +
+            "<setKey>null</setKey></emotionpageshared>" +
+            "<webviewshared><shareUrlOriginal /><shareUrlOpen /><jsAppId />" +
+            "<publisherId /><publisherReqId /></webviewshared>" +
+            "<template_id /><md5 /><websearch />" +
+            "<weappinfo><username /><appid /><appservicetype>0</appservicetype>" +
+            "<secflagforsinglepagemode>0</secflagforsinglepagemode>" +
+            "<videopageinfo><thumbwidth>0</thumbwidth><thumbheight>0</thumbheight>" +
+            "<fromopensdk>0</fromopensdk></videopageinfo></weappinfo>" +
+            "<statextstr /><musicShareItem><musicDuration>0</musicDuration></musicShareItem>" +
+            "<directshare>0</directshare>" +
+            "<gamesshare><liteappext><liteappbizdata /><priority>0</priority></liteappext>" +
+            "<appbrandext><litegameinfo /><priority>-1</priority></appbrandext>" +
+            "<gameshareid /><sharedata /><isvideo>0</isvideo><duration>0</duration>" +
+            "<isexposed>0</isexposed><readtext /></gamesshare>" +
+            "<mpsharetrace><hasfinderelement>0</hasfinderelement><lastgmsgid /></mpsharetrace>" +
+            "<liteapp><id>null</id><path /><query /><istransparent>0</istransparent>" +
+            "<hideicon>0</hideicon><forbidforward>0</forbidforward></liteapp>" +
+            "<opensdk_share_is_modified>0</opensdk_share_is_modified>" +
+            "</appmsg>" +
+            "<fromusername></fromusername><scene>0</scene>" +
+            "<appinfo><version>1</version><appname /></appinfo><commenturl />" +
+            "</msg>"
+    }
 
     private fun escape(value: String): String = value
         .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
