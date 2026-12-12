@@ -67,3 +67,36 @@ atuserlist:（外层为空）
 - signature 两条不同：
     引用块内 : N0_V1_dsmaLUCS|v1_qxEkBa3H
     外层消息 : N0_V1_/rMelCGC|v1_KkCtBxs4
+
+## 逆向结论（2026-12-12，classes15.dex 反编译）
+
+### @ 判断完全在客户端，不需要 signature
+
+com.tencent.mm.booter.notification.e0（通知处理）:
+    String s = (String) map.get(".msgsource.atuserlist");
+    if (!isEmpty(s)) {
+        List list = new u(",").h(s, 0);          // 按逗号分割 wxid
+        for (String wxid : list) {
+            if (p.c(trim(wxid), selfWxid)) {     // 命中自己
+                z14 = true;                      // → 有人@我
+                break;
+            }
+        }
+    }
+    // 另外还看 .msgsource.watchuser 判断围观 @
+
+结论：
+1. 是否显示「有人@我」只看 msgsource.atuserlist 里有没有自己的 wxid
+2. 与 <signature> 无关；signature 在客户端找不到任何生成代码（N0_V1_ 前缀全 dex 无命中）
+3. 因此之前"伪造 signature"的方向是错的，真正的卡点是注入时机
+
+### 真正的失败原因：注入发生在网络发送之后
+
+入库 hook 锚点 `Error insert message msg:%s talker:%s` 对应本地落库；
+微信发送流程是「构造请求 → 发网络包 → 成功后落库」，
+在落库时改 msgsource 只改了本地副本，服务端收到的包里没有 atuserlist。
+这解释了日志「注入成功 atUsers=1」但对方无反应。
+
+### 可行路径
+A. hook 发送请求构造点（NetSceneSendMsg 等），在 msgsource 参数上注入 atuserlist
+B. 用 sendXml 直接发一条 <msg> 里带 <msgsource> 的 XML（需先实测微信是否会把该节点带上行）
