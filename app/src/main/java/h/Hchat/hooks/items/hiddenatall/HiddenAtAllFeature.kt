@@ -64,7 +64,9 @@ class HiddenAtAllFeature : BaseFeature() {
             "聊天发送按钮",
             stage = DexInstallScheduler.Stage.WARMUP
         ) {
-            ScriptSendButtonHook.install(context)
+            val ok = runCatching { ScriptSendButtonHook.install(context) }.getOrDefault(false)
+            log("发送按钮hook安装结果=$ok")
+            ok
         }
         scheduleHookInstall(context)
         subscribe(Events.DexReady::class.java) { scheduleHookInstall(context) }
@@ -77,7 +79,9 @@ class HiddenAtAllFeature : BaseFeature() {
     // ================= 指令 =================
 
     private fun handleCommand(context: FeatureContext, rawText: String): Boolean {
-        if (!featureBoolean(KEY_ENABLE, DEFAULT_ENABLE)) return false
+        val enabled = featureBoolean(KEY_ENABLE, DEFAULT_ENABLE)
+        if (rawText.trim().startsWith(COMMAND)) log("指令进入 enabled=$enabled text=${rawText.take(30)}")
+        if (!enabled) return false
         val text = rawText.trim()
         if (!text.startsWith(COMMAND)) return false
         val content = text.removePrefix(COMMAND).trim()
