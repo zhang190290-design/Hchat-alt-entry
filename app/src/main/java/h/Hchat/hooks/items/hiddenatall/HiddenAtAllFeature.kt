@@ -43,6 +43,9 @@ class HiddenAtAllFeature : BaseFeature() {
 
     @Volatile
     private var pending: PendingAt? = null
+
+    @Volatile
+    private var sendHookInstalled: Boolean = false
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun featureId(): String = ID
@@ -73,7 +76,14 @@ class HiddenAtAllFeature : BaseFeature() {
     }
 
     private fun scheduleHookInstall(context: FeatureContext) {
-        DexInstallScheduler.schedule(ID, name()) { installInsertHook(context) }
+        DexInstallScheduler.schedule(ID, name()) {
+            val insertOk = installInsertHook(context)
+            // 组包入口改写：这是静默@真正生效的路径，insertMessage 只作为兜底保留
+            val sendOk = sendHookInstalled || SilentAtSendHook().install(context).also {
+                sendHookInstalled = it
+            }
+            insertOk || sendOk
+        }
     }
 
     // ================= 指令入口 =================
@@ -82,6 +92,11 @@ class HiddenAtAllFeature : BaseFeature() {
         if (!featureBoolean(KEY_ENABLE, DEFAULT_ENABLE)) return false
         val text = rawText.trim()
         if (text.startsWith(SILENT_COMMAND)) {
+            // 组包入口 hook 已装：放行原始文本，交给 NetSceneSendMsg 构造器改写
+            if (sendHookInstalled) {
+                log("组包入口 hook 生效，放行静默艾特原文")
+                return false
+            }
             return handleSilentAtAll(context, text.removePrefix(SILENT_COMMAND).trim())
         }
         if (text != COMMAND) return false
