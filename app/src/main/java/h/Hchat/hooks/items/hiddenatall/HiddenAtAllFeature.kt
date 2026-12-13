@@ -77,12 +77,7 @@ class HiddenAtAllFeature : BaseFeature() {
 
     private fun scheduleHookInstall(context: FeatureContext) {
         DexInstallScheduler.schedule(ID, name()) {
-            val insertOk = installInsertHook(context)
-            // 组包入口改写：这是静默@真正生效的路径，insertMessage 只作为兜底保留
-            val sendOk = sendHookInstalled || SilentAtSendHook().install(context).also {
-                sendHookInstalled = it
-            }
-            insertOk || sendOk
+            installInsertHook(context)
         }
     }
 
@@ -92,11 +87,6 @@ class HiddenAtAllFeature : BaseFeature() {
         if (!featureBoolean(KEY_ENABLE, DEFAULT_ENABLE)) return false
         val text = rawText.trim()
         if (text.startsWith(SILENT_COMMAND)) {
-            // 组包入口 hook 已装：放行原始文本，交给 NetSceneSendMsg 构造器改写
-            if (sendHookInstalled) {
-                log("组包入口 hook 生效，放行静默艾特原文")
-                return false
-            }
             return handleSilentAtAll(context, text.removePrefix(SILENT_COMMAND).trim())
         }
         if (text != COMMAND) return false
@@ -185,6 +175,12 @@ class HiddenAtAllFeature : BaseFeature() {
      * 一条 type 57 的引用消息，refermsg 只有 displayname（渲染成占位引用框），
      * 入库时注入 atuserlist / silence=1 / sec_msg_node / membercount。
      */
+    /**
+     * 静默安全@全体 + 残缺引用：走微信原生构造器 + sourceArgs(HashMap) 通道。
+     *
+     * 这条通道由微信自己把 HashMap 合并进 msgsource 并签名（安全消息已验证可用），
+     * 因此不再走 insertMessage 事后注入。
+     */
     private fun handleSilentAtAll(context: FeatureContext, body: String): Boolean {
         val talker = currentTalker()
         if (!talker.endsWith("@chatroom")) {
@@ -203,20 +199,20 @@ class HiddenAtAllFeature : BaseFeature() {
             return true
         }
         val xml = buildSilentQuoteXml(body)
-        pending = PendingAt(
-            talker = talker,
-            wxids = wxids.joinToString(","),
-            expireAt = System.currentTimeMillis() + PENDING_TTL_MS,
-            silent = true
-        )
-        val sent = runCatching { WeChatApis.messages()?.sendXml(talker, xml) }.getOrNull() == true
+        val source = HashMap<String, String>()
+        source["atuserlist"] = wxids.joinToString(",")
+        source["silence"] = "1"
+        source["membercount"] = wxids.size.toString()
+        source["sec_msg_node"] = "<uuid>" + silentUuid() + "</uuid>"
+        val sent = runCatching {
+            WeChatApis.messages()?.sendRawWithSource(talker, xml, 49, source)
+        }.getOrNull() == true
         if (sent) {
             toast(context, "已发送静默@${wxids.size}人（残缺引用）")
-            log("静默艾特已发送 talker=$talker 人数=${wxids.size} 正文长度=${body.length}")
+            log("静默艾特已原生发送 talker=$talker 人数=${wxids.size} sourceKeys=${source.keys}")
         } else {
-            pending = null
             toast(context, "发送失败")
-            logError("静默艾特发送失败 talker=$talker", null)
+            logError("静默艾特原生发送失败 talker=$talker", null)
         }
         return true
     }

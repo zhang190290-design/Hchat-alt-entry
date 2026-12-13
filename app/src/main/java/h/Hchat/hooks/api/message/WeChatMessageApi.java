@@ -269,6 +269,43 @@ public final class WeChatMessageApi {
         }
     }
 
+    /**
+     * 原生发送 + 自定义 msgsource 节点（HashMap 路径）。
+     *
+     * 与 sendTextWithMsgSource 同一通道，区别是可指定 content 与 messageType，
+     * 用于发送 appmsg（type 49）这类需要完整 XML content 的消息。
+     * flag & 1 时微信会把 sourceArgs 合并进 <msgsource>，签名由它自己生成。
+     */
+    public boolean sendRawWithSource(String talker, String content, int messageType,
+                                     HashMap<String, String> sourceArgs) {
+        if (TextUtils.isEmpty(talker) || TextUtils.isEmpty(content)) {
+            log("发送原生消息失败: talker/content 为空");
+            return false;
+        }
+        if (messageType <= 0) {
+            log("发送原生消息失败: messageType 无效 " + messageType);
+            return false;
+        }
+        if (!isAvailable()) {
+            log("发送原生消息失败: API 未就绪");
+            return false;
+        }
+        installNetworkHook();
+        try {
+            int sendFlag = SEND_FLAG_NORMAL | 1;
+            Object request = newMessageRequest(talker, content, messageType, sendFlag, sourceArgs, null);
+            boolean result = networkDispatcher.send(request);
+            if (result) dispatchLocalSend(talker, content, messageType, null);
+            log("发送原生消息" + (result ? "成功" : "失败") + ": " + talker
+                    + " type=" + messageType + " sourceKeys="
+                    + (sourceArgs == null ? "null" : sourceArgs.keySet()));
+            return result;
+        } catch (Throwable e) {
+            log("发送原生消息异常: " + e.getMessage());
+            return false;
+        }
+    }
+
     public boolean sendQuote(String talker, long msgId, String content) {
         if (TextUtils.isEmpty(talker)) {
             log("发送引用失败: talker为空");
