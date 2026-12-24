@@ -9,6 +9,7 @@ import h.Hchat.hooks.items.readreceipt.ReadReceiptFeature
 import h.Hchat.hooks.items.hiddenatall.HiddenAtAllFeature
 import h.Hchat.hooks.items.specialmessage.SpecialMessageFeature
 import h.Hchat.hooks.items.antirecall.AntiRecallFeature
+import h.Hchat.hooks.items.articleads.RemoveArticleAdsFeature
 import h.Hchat.hooks.items.atallnotify.AtAllNotificationBlockFeature
 import h.Hchat.hooks.items.automessageforward.AutoMessageForwardFeature
 import h.Hchat.hooks.items.autoreply.AutoReplyFeature
@@ -83,6 +84,11 @@ import h.Hchat.hooks.items.quickmoments.QuickMomentsFeature
 import h.Hchat.hooks.items.quickread.QuickMarkReadFeature
 import h.Hchat.hooks.items.quickterminate.QuickTerminateFeature
 import h.Hchat.hooks.items.cancelmodule.CancelModuleFeature
+import h.Hchat.hooks.items.floatingchatfooter.FloatingChatFooterFeature
+import h.Hchat.hooks.items.floatingchattopbar.FloatingChatTopBarFeature
+import h.Hchat.hooks.items.homelistcard.HomeListCardFeature
+import h.Hchat.hooks.items.hometopmenu.HomeTopMenuFeature
+import h.Hchat.hooks.items.quicktoolbar.QuickToolbarFeature
 import h.Hchat.hooks.items.realtail.RealNameTailFeature
 import h.Hchat.hooks.items.roundavatar.RoundAvatarFeature
 
@@ -92,6 +98,7 @@ import h.Hchat.hooks.items.selectedmessages.SelectedMessagesFeature
 import h.Hchat.hooks.items.settings.SettingsFeature
 import h.Hchat.hooks.items.shortvideo.FinderMediaDownloadFeature
 import h.Hchat.hooks.items.statuslimit.StatusTextLimitFeature
+import h.Hchat.hooks.items.subscribe.RemoveSubscribeAdsFeature
 import h.Hchat.hooks.items.swipequote.SwipeQuoteFeature
 import h.Hchat.hooks.items.tablet.WeChatTabletFeature
 import h.Hchat.hooks.items.textspeech.TextSpeechFeature
@@ -168,6 +175,11 @@ object FeatureRegistry {
             .register(InputHintFeature())
             .register(LegacyChatInputFeature())
             .register(LinkParseFeature())
+            .register(QuickToolbarFeature())
+            .register(FloatingChatFooterFeature())
+            .register(HomeTopMenuFeature())
+            .register(HomeListCardFeature())
+            .register(FloatingChatTopBarFeature())
             .register(MessageBubbleFeature())
             .register(MessageTextColorFeature())
             .register(HomeTextColorFeature())
@@ -205,6 +217,8 @@ object FeatureRegistry {
             .register(MessageForwardFeature())
             .register(ScheduledTaskFeature())
             .register(FakeScanCameraFeature())
+            .register(RemoveSubscribeAdsFeature())
+            .register(RemoveArticleAdsFeature())
             .register(ProtobufPacketFeature())
             .register(StatusTextLimitFeature())
             .register(FinderMediaDownloadFeature())

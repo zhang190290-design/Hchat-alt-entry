@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
@@ -69,10 +71,11 @@ object EditMessageMiuixDialog {
         return show(activity) { close ->
             WindowDialog(
                 show = true,
-                title = if (message.isTransfer) "修改转账金额" else "修改聊天记录",
+                title = "",
                 onDismissRequest = close,
                 content = {
                     EditMessageDialogContent(
+                        title = if (message.isTransfer) "修改转账金额" else "修改聊天记录",
                         message = message,
                         onSave = { reply, quoted ->
                             if (onSave(reply, quoted)) close()
@@ -89,6 +92,7 @@ object EditMessageMiuixDialog {
 
     @Composable
     private fun EditMessageDialogContent(
+        title: String,
         message: EditableChatMessage,
         onSave: (String, String) -> Unit,
         onRestore: () -> Unit,
@@ -101,6 +105,21 @@ object EditMessageMiuixDialog {
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            Box(modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)) {
+                Text(
+                    text = title,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+                TextButton(
+                    text = "还原记录",
+                    onClick = onRestore,
+                    enabled = message.hasBackup,
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                )
+            }
             Text(
                 text = message.displayText.ifBlank { "当前内容为空" },
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -155,13 +174,6 @@ object EditMessageMiuixDialog {
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (message.hasBackup) {
-                    TextButton(
-                        text = "恢复",
-                        onClick = onRestore,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
                 TextButton(
                     text = "取消",
                     onClick = onCancel,
