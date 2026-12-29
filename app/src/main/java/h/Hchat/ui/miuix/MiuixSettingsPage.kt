@@ -271,6 +271,7 @@ import h.Hchat.hooks.items.editmsg.EditMessageFeature
 import h.Hchat.hooks.items.editmsg.EditMessageSettings
 import h.Hchat.hooks.items.emojilimit.EmojiCollectionLimitFeature
 import h.Hchat.hooks.items.emojisave.EmojiSaveFeature
+import h.Hchat.hooks.items.encryptdecrypt.EncryptDecryptFeature
 import h.Hchat.hooks.items.emojisave.EmojiSaveSettings
 import h.Hchat.hooks.items.fakelocation.FakeLocationFeature
 import h.Hchat.hooks.items.fakelocation.FakeLocationSettings
@@ -3157,6 +3158,7 @@ internal fun practicalFeatureGroups(
                 QuoteDeleteClearFeature.ID,
                 SwipeQuoteFeature.ID,
                 EmojiSaveFeature.ID,
+                EncryptDecryptFeature.ID,
                 EmojiCollectionLimitFeature.ID,
                 RemoveSubscribeAdsFeature.ID,
                 RemoveArticleAdsFeature.ID,
@@ -4758,6 +4760,7 @@ internal fun FeatureSettingsPage(
         WeChatKeepAliveFeature.ID -> WeChatKeepAliveMiuixPage(context, provider, onBack)
         QuoteDeleteClearFeature.ID -> QuoteDeleteClearMiuixPage(context, provider, onBack)
         EmojiSaveFeature.ID -> EmojiSaveMiuixPage(context, provider, onBack)
+        EncryptDecryptFeature.ID -> EncryptDecryptMiuixPage(context, provider, onBack)
         ReadReceiptFeature.ID -> ReadReceiptMiuixPage(context, provider, onBack)
         AntiReadReceiptTrackerFeature.ID -> HchatExtraToggleMiuixPage(
             context = context,
